@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Web Master with Friends 2.0</title>
+<title>Skyzip Squad: web-swinging city game with friends</title>
+<meta name="description" content="Skyzip Squad is a free 3D browser game. Swing on webs, climb buildings, battle the Rust Crew and team up with friends. Plays in Safari and Chrome.">
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#1a1530;font-family:system-ui,sans-serif;color:#fff;user-select:none}
   canvas{display:block}
@@ -90,7 +91,7 @@
 </div>
 <button id="buy" data-buy></button>
 <div id="menu"><div id="card">
-  <h1>WEB MASTER WITH FRIENDS 2.0</h1>
+  <h1>SKYZIP SQUAD</h1>
   <div>Earn $10 for every bad guy and spend it at shops and hero bases.</div>
   <table>
     <tr><td>Mouse / arrows</td><td>Look</td></tr>
@@ -1809,7 +1810,7 @@ function alertHost(name){
   document.title = `👋 ${name} joined!`;
   try {
     if(window.Notification?.permission === 'granted'){
-      const n = new Notification('Web Master with Friends 2.0', {body:`${name} joined your game`});
+      const n = new Notification('Skyzip Squad', {body:`${name} joined your game`});
       n.onclick = () => { window.focus(); n.close(); };
     }
   } catch {}                                   // some phones don't allow these from a web page

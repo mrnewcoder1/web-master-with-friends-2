@@ -35,6 +35,9 @@
   #pad button b{display:block;font-size:22px;color:#ffb020}
   #pad button.on b{color:#111}
   #pad button.on{background:#ffb020;color:#111}
+  #pad #suit{left:50%;top:10px;transform:translateX(-50%);width:auto;height:auto;padding:12px 18px;border-radius:12px;font-size:15px!important;background:#c22f3d;pointer-events:auto;white-space:nowrap}
+  #pad #suit.locked{background:#0b1020cc;color:#6dff8f}
+  @media (orientation:portrait){ body.touch #pad #suit{left:auto;right:8px;top:112px;transform:none;zoom:1;padding:9px 12px;font-size:12px!important} }
   @media (orientation:portrait){ body.touch #pad>button{zoom:.74} body.touch #stick{zoom:.8} }
   body.touch #menu{overflow:auto;align-items:flex-start}
   body.touch #card{margin:auto;padding:12px}
@@ -87,7 +90,7 @@
   <button data-key="KeyG" style="right:168px;bottom:112px"><b>G</b>STUN</button>
   <button data-key="KeyT" style="right:168px;bottom:184px"><b>T</b>SWAP</button>
   <button data-key="KeyF" style="right:24px;bottom:320px"><b>F</b>CAR</button>
-  <button data-key="KeyN" style="right:96px;bottom:316px"><b>N</b>CLOTHES</button>
+  <button id="suit" data-key="KeyN">BECOME HERO</button>
   <button data-key="KeyH" style="right:168px;bottom:256px"><b>H</b>HERO</button>
   <button data-key="KeyJ" style="right:96px;bottom:244px"><b>J</b>FLY</button>
   <button id="pausebtn" data-key="Escape" style="right:112px;top:8px;width:44px;height:44px">II</button>
@@ -111,7 +114,7 @@
     <tr><td>B</td><td>Buy the item in a shop (gold dots on the map)</td></tr>
     <tr><td>T / H</td><td>Switch weapon / hero</td></tr>
     <tr><td>J</td><td>Fly (Volt Pilot with jets)</td></tr>
-    <tr><td>F / N</td><td>Drive a car / everyday clothes</td></tr>
+    <tr><td>F / N</td><td>Drive a car / switch between hero and human</td></tr>
     <tr><td>G</td><td>Stun pods (get them in the lair)</td></tr>
     <tr><td>R / Esc</td><td>Restart / pause</td></tr>
   </table>
@@ -504,7 +507,7 @@ const overBase = p => Math.abs(p.x-BX) < 15 && Math.abs(p.z-BZ) < 15;
   for(const x of [-12,12]) for(const z of [-12,-6,0,6]){ box(2,2,2, woodMat, BX+x, 1, BZ+z); box(2.1,0.15,2.1, hot, BX+x, 2.05, BZ+z, scene, false); }
 }
 const raid = {cleared:0, active:false, fighting:false, pause:0};
-function clearEnemies(){ for(let i=enemies.length-1;i>=0;i--) if(enemies[i].player === undefined){ removeEnemy(enemies[i]); enemies.splice(i,1); } }
+function clearEnemies(){ for(let i=enemies.length-1;i>=0;i--) if(enemies[i].player === undefined){ if(enemies[i].guard) enemies[i].guard.spawned = false; removeEnemy(enemies[i]); enemies.splice(i,1); } }
 function startRaid(){
   const n = raid.cleared + 1, boss = n%5 === 0;
   const st = raidStats(n), count = st.count;
@@ -554,7 +557,13 @@ const raidStats = n => ({
 // knocked out in a raid: back to the door, keep the raids already beaten
 function knockedOut(){
   if(net.on){ say('Knocked out! Back you come', 2); respawn(); return; }
-  if(!raid.active){ const beaten = raid.cleared; say('You got knocked out — try again', 3); reset(); raid.cleared = beaten; return; }
+  if(!raid.active){
+    const beaten = raid.cleared, hero = powered, safe = people.map(p => p.saved);
+    say('You got knocked out — try again', 3); reset(); raid.cleared = beaten;
+    people.forEach((p,i) => { if(safe[i]){ p.saved = true; p.f.root.visible = p.sign.visible = p.beam.visible = false; } });
+    if(hero){ powered = true; plain = false; }
+    return;
+  }
   clearEnemies(); raid.active = raid.fighting = false; waveT = 12;
   P.set(BX, H, BZ+21); prevP.copy(P); viewP.copy(P); V.set(0,0,0); yaw = 0; attack = flip = null; hp = maxHp();
   say(`Knocked out! Walk back in to retry raid ${raid.cleared+1}`, 4);
@@ -716,9 +725,47 @@ function drive(dt){
   P.x = clamp(P.x,-LIMIT,LIMIT); P.z = clamp(P.z,-LIMIT,LIMIT);
   car.x = P.x; car.z = P.z; grounded = true;
   V.set(hx*car.v, 0, hz*car.v);
+  if(Math.abs(car.v) > 5) crashCheck(hx, hz);
+}
+function crashCheck(hx, hz){
+  for(const c of cars){
+    if(c.taken) continue;
+    const at = carSpot(c);
+    // two points along each car, so it takes a real touch
+    const ax = c.alongX ? 1.2 : 0, az = c.alongX ? 0 : 1.2;
+    let hit = false;
+    for(const o of [1.2,-1.2]) for(const q of [1,-1])
+      if(Math.hypot(P.x+hx*o - at.x - ax*q, P.z+hz*o - at.z - az*q) < 2.1) hit = true;
+    if(!hit) continue;
+    explode(new V3((P.x+at.x)/2, 1.2, (P.z+at.z)/2));
+    c.s += LIMIT; if(c.s > LIMIT) c.s -= 2*LIMIT;                 // both wrecks are gone
+    const mine = cars[ride.i]; mine.s += LIMIT; if(mine.s > LIMIT) mine.s -= 2*LIMIT;
+    releaseCar(); hp = Math.max(1, hp-15); hurt = 0.5;            // thrown clear, never knocked out
+    V.set(-hx*9, 11, -hz*9); grounded = false;
+    say('BOOM!', 1.5);
+    return;
+  }
+}
+const booms = [];
+const boomGeo = new THREE.IcosahedronGeometry(1, 1);
+function explode(at){
+  for(const [color, size, dx, dy] of [[0xfff2b0,3,0,0],[0xff8a1f,4.5,1,0.6],[0xff3b1f,3.8,-1.1,0.3],[0x3a3438,5,0.2,1.8]]){
+    const m = new THREE.Mesh(boomGeo, new THREE.MeshBasicMaterial({color, transparent:true, depthWrite:false}));
+    m.position.set(at.x+dx, at.y+dy, at.z); scene.add(m); booms.push({m, size, t:0});
+  }
+  for(let k=0;k<4;k++) burst(at);
+}
+function updateBooms(dt){
+  for(let i=booms.length-1;i>=0;i--){
+    const b = booms[i]; b.t += dt;
+    const q = b.t/0.8;
+    if(q >= 1){ scene.remove(b.m); b.m.material.dispose(); booms.splice(i,1); continue; }
+    b.m.scale.setScalar(b.size*(1 - (1-q)*(1-q)) + 0.2); b.m.material.opacity = 1-q; b.m.position.y += dt*2;
+  }
 }
 function toggleDisguise(){
   if(!playing || car) return;
+  if(!powered) return say(`Save ${NEED-savedCount()} more to get your hero suit (green dots)`, 2);
   if(!plain && (wall || tether || zip || flying || !grounded)) return say('Stand on the ground to change', 1.5);
   plain = !plain;
   say(plain ? 'Everyday clothes — no webs or climbing' : 'Suited up!', 1.8);
@@ -726,7 +773,7 @@ function toggleDisguise(){
 function moveCars(dt){
   cars.forEach((c,i) => {
     const at = carSpot(c);
-    const waiting = !car && P.y < 3 && Math.hypot(at.x-P.x, at.z-P.z) < 9;      // traffic stops for you
+    const waiting = (!car || Math.abs(car.v) <= 5) && P.y < 3 && Math.hypot(at.x-P.x, at.z-P.z) < 9;      // traffic stops for you
     if(!waiting) c.s += c.v*c.dir*dt;
     if(c.s > LIMIT) c.s -= 2*LIMIT; if(c.s < -LIMIT) c.s += 2*LIMIT;
     dummy.position.set(c.alongX?c.s:c.line, 0, c.alongX?c.line:c.s);
@@ -1107,12 +1154,55 @@ let flip = null, flipCd = 0, msgTimer = 0, spaceHeld = 0, spaceUsed = false;
 function say(text, sec=2){ $('msg').textContent = text; $('msg').style.opacity = 1; msgTimer = sec; }
 
 function reset(){
-  releaseCar(); plain = false;
+  releaseCar(); plain = true; powered = false; resetPeople();
   P.set(SPACING/2, H, SPACING/2); prevP.copy(P); viewP.copy(P); V.set(0,0,0);
   yaw = 0; pitch = 0.08; grounded = true;
   wall = tether = zip = attack = flip = null; got = 0; time = 0; flying = false; hp = maxHp(); knocked = 0; wave = 0; waveT = 2;
   clearEnemies(); raid.cleared = 0; raid.active = raid.fighting = false;
   beacons.forEach(b => b.visible = true);
+}
+
+// ---------- people to save ----------
+const NEED = 3;
+let powered = false;                   // you earn your hero suit by saving people
+const people = [[23,62,1],[66,23,1],[-23,-44,2]].map(([x,z,guards], i) => {
+  const f = figure({suit:[0xe0a13a,0x4fae72,0xc86bb0][i], trim:0x3a3a46, legs:0x2b3550, eye:0x222222});
+  dress(f, 'plain'); f.root.position.set(x, H, z);
+  const sign = label('HELP!', '#6dff8f'); sign.position.y = 2.1; f.root.add(sign);
+  const beam = mesh(new THREE.CylinderGeometry(0.35,0.35,60,8,1,true), new THREE.MeshBasicMaterial({color:0x3dff6a, transparent:true, opacity:0.3, depthWrite:false}), x, 33, z, scene, false);
+  return {f, sign, beam, x, z, guards, saved:false, spawned:false, t:0};
+});
+const savedCount = () => people.filter(p => p.saved).length;
+function resetPeople(){
+  for(const p of people){ p.saved = p.spawned = false; p.t = 0; p.f.root.visible = p.sign.visible = p.beam.visible = true; }
+}
+function save1(p){
+  p.saved = true; p.t = 2; p.sign.visible = p.beam.visible = false; burst(p.f.root.position);
+  const n = savedCount();
+  if(n < NEED) return say(`You saved them! ${n}/${NEED}`, 2);
+  powered = true; plain = false; waveT = 10; burst(P);
+  say('YOU ARE A HERO NOW! Webs and climbing unlocked', 4);
+}
+function updatePeople(dt){
+  for(const p of people){
+    if(p.saved){ p.t -= dt; if(p.t <= 0) p.f.root.visible = false; continue; }
+    const d = Math.hypot(p.x-P.x, p.z-P.z);
+    if(!net.on && !p.spawned && d < 30){           // bad guys are holding them
+      p.spawned = true;
+      for(let k=0;k<p.guards;k++){
+        const e = spawnEnemy(p.x + (k ? -2.6 : 2.6), p.z + 1.5);
+        e.guard = p; e.dmg = 5; e.cool = 2; e.swingCool = 1e9;
+      }
+    }
+    const up = Math.sin(clock*7)*0.35;             // waving for help
+    pose(p.f, [2.7+up,-0.5,0.4,0.2,0,-0.1], [2.7-up,0.5,0.4,-0.2,0,-0.1], 0, 1);
+    turnToward(p.f.root, Math.atan2(p.x-P.x, p.z-P.z), damp(6, dt));
+    if(d < 3 && P.y < 3){
+      if(car) say('Press F to get out and help them', 0.5);
+      else if(enemies.some(e => e.guard === p && !e.ko)) say('Knock out the bad guys first (Q punch, C kick)', 0.5);
+      else save1(p);
+    }
+  }
 }
 
 // ---------- bad guys ----------
@@ -1314,7 +1404,7 @@ function updateEnemies(dt){
       else pose(f, [0.6,-0.15,1.7,0.15,-0.08,-0.2], [0.8,0.15,1.6,-0.15,0.08,-0.2], 0, k);
     }
   }
-  if(!enemies.length && !raid.active && net.mode !== 'versus'){
+  if(!enemies.length && !raid.active && net.mode !== 'versus' && (powered || net.on)){
     if(waveT <= 0) waveT = 4;
     waveT -= dt;
     if(waveT <= 0) startWave();
@@ -1542,7 +1632,7 @@ addEventListener('mousemove', e => {
 });
 const menu = $('menu'), play = $('play');
 const lock = () => { if(TOUCH) return; try { renderer.domElement.requestPointerLock()?.catch?.(()=>{}); } catch {} };
-play.addEventListener('click', e => { e.stopPropagation(); play.blur(); menu.style.display = 'none'; playing = true; pingOwner(); lock(); });
+play.addEventListener('click', e => { e.stopPropagation(); play.blur(); menu.style.display = 'none'; playing = true; pingOwner(); lock(); if(!powered) say('Someone needs help! Walk to the green dot', 4); });
 renderer.domElement.addEventListener('click', () => { if(playing && !document.pointerLockElement) lock(); });
 function pause(){
   if(!playing) return;
@@ -1801,6 +1891,7 @@ function radar(){
   for(const b of beacons) if(b.visible) dot(b.position.x, b.position.z, '#5fffe0', 5);
   for(const e of enemies) if(!e.ko) dot(e.p.x, e.p.z, '#ff4a4a', 8);
   for(const it of SHOP) if(!owned[it.id]) dot(it.cell[0]*SPACING, it.cell[1]*SPACING, '#ffd23f', 7);
+  for(const p of people) if(!p.saved) dot(p.x, p.z, '#3dff6a', 10);
   dot(LX, LZ, '#2f7bff', 12);
   dot(BX, BZ, '#ff00aa', 12);
   if(net.mode==='coop') for(const q of net.peers.values()) dot(q.p.x, q.p.z, '#c08cff', 8);
@@ -1817,7 +1908,9 @@ function hud(dt){
   hurt = Math.max(0, hurt - dt); $('flash').style.opacity = hurt*1.6;
   $('hpfill').style.width = Math.max(0, hp/maxHp()*100) + '%';
   $('cash').textContent = `$${money}`;
-  $('info').innerHTML = `Wave <b>${wave}</b> · Bad guys left <b>${enemies.filter(e=>!e.ko).length}</b> · KOs ${knocked}<br>` +
+  const suitText = !powered ? `LOCKED: SAVE ${NEED-savedCount()} MORE` : plain ? 'BECOME HERO (N)' : 'BE HUMAN (N)';
+  if($('suit').textContent !== suitText){ $('suit').textContent = suitText; $('suit').classList.toggle('locked', !powered); }
+  $('info').innerHTML = (powered ? '' : `<b style="color:#6dff8f">SAVE PEOPLE ${savedCount()}/${NEED} (green dots)</b><br>`) + `Wave <b>${wave}</b> · Bad guys left <b>${enemies.filter(e=>!e.ko).length}</b> · KOs ${knocked}<br>` +
     `Beacons ${got}/${beacons.length} · Time ${time.toFixed(0)}s<br>Height ${Math.max(0,P.y-H).toFixed(0)} m · Speed ${V.length().toFixed(0)}` +
     (wall ? ' · Climbing' : '') +
     `<br>Lair ${Math.hypot(LX-P.x, LZ-P.z).toFixed(0)} m away (blue dot, light beam)<br>Villain base: ${raid.cleared}/${RAIDS} raids beaten (pink dot, red beam)<br>Gear ${Object.values(gear).filter(Boolean).length}/4<br>Shop items ${SHOP.filter(it=>owned[it.id]).length}/${SHOP.length} (gold dots)<br>Weapon: ${weapon ? weapon.toUpperCase() : 'fists'} · $${BOUNTY} per knockout` + netLine();
@@ -1839,7 +1932,7 @@ function frame(dt, draw=true){
     if(net.mode !== 'versus' && !net.guest) updateRaid(dt);
     if(net.guest) guestEnemies(dt); else updateEnemies(dt);
     if(net.on) updateNet(dt);
-    updateSparks(dt); moveCars(dt);
+    updateSparks(dt); updateBooms(dt); moveCars(dt); updatePeople(dt);
   }
   // blend between physics steps so motion stays even on any screen
   viewP.lerpVectors(prevP, P, acc/STEP);
@@ -2180,8 +2273,12 @@ if(room && /^webmaster-[a-z0-9]{9}$/.test(room)) join(room);
 $('buy').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); buy(); });
 $('buy').addEventListener('mousedown', e => e.stopPropagation());
 
+// with a mouse the suit button is a plain click (touch screens use the button handling above)
+$('suit').addEventListener('mousedown', e => e.stopPropagation());
+$('suit').addEventListener('click', e => { e.stopPropagation(); e.currentTarget.blur(); if(!TOUCH) toggleDisguise(); });
+
 // for testing from the console
-window.game = {car:() => car, plain:() => plain, cars, hp:() => hp, webbed:() => webbedT, setWave:v => { wave = v; }, skin:() => skin, flying:() => flying, weapon:() => weapon, swapWeapon, SHOP, owned, buy, money:() => money, setMoney:v => { money = v; },net, P, V, kick, flipKick, flipping:() => !!flip, raid, raidStats, gear, stunPods, keys, enemies, buildings, frame, startSwing, stopSwing, webShot, punch, jump, reset, startWave,
+window.game = {people, powered:() => powered, setPowered:v => { powered = v; plain = !v; }, car:() => car, plain:() => plain, cars, hp:() => hp, webbed:() => webbedT, setWave:v => { wave = v; }, skin:() => skin, flying:() => flying, weapon:() => weapon, swapWeapon, SHOP, owned, buy, money:() => money, setMoney:v => { money = v; },net, P, V, kick, flipKick, flipping:() => !!flip, raid, raidStats, gear, stunPods, keys, enemies, buildings, frame, startSwing, stopSwing, webShot, punch, jump, reset, startWave,
   state:() => ({grounded, wall:!!wall, tether:!!tether, zip:!!zip, hp, knocked, wave, playing}),
   look:(y,p) => { yaw = y; pitch = p; }};
 </script>

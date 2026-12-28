@@ -35,6 +35,7 @@
   #pad button b{display:block;font-size:22px;color:#ffb020}
   #pad button.on b{color:#111}
   #pad button.on{background:#ffb020;color:#111}
+  @media (orientation:portrait){ body.touch #pad>button{zoom:.74} body.touch #stick{zoom:.8} }
   body.touch #menu{overflow:auto;align-items:flex-start}
   body.touch #card{margin:auto;padding:12px}
   body.touch #card table{display:none}
@@ -85,6 +86,8 @@
   <button data-key="KeyX" style="right:168px;bottom:40px"><b>X</b>DODGE</button>
   <button data-key="KeyG" style="right:168px;bottom:112px"><b>G</b>STUN</button>
   <button data-key="KeyT" style="right:168px;bottom:184px"><b>T</b>SWAP</button>
+  <button data-key="KeyF" style="right:24px;bottom:320px"><b>F</b>CAR</button>
+  <button data-key="KeyN" style="right:96px;bottom:316px"><b>N</b>CLOTHES</button>
   <button data-key="KeyH" style="right:168px;bottom:256px"><b>H</b>HERO</button>
   <button data-key="KeyJ" style="right:96px;bottom:244px"><b>J</b>FLY</button>
   <button id="pausebtn" data-key="Escape" style="right:112px;top:8px;width:44px;height:44px">II</button>
@@ -108,6 +111,7 @@
     <tr><td>B</td><td>Buy the item in a shop (gold dots on the map)</td></tr>
     <tr><td>T / H</td><td>Switch weapon / hero</td></tr>
     <tr><td>J</td><td>Fly (Volt Pilot with jets)</td></tr>
+    <tr><td>F / N</td><td>Drive a car / everyday clothes</td></tr>
     <tr><td>G</td><td>Stun pods (get them in the lair)</td></tr>
     <tr><td>R / Esc</td><td>Restart / pause</td></tr>
   </table>
@@ -157,9 +161,16 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), new THREE.Shad
   vertexShader:`varying vec3 d; void main(){ d=normalize(position);
     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader:`uniform vec3 sun; uniform vec3 horizon; varying vec3 d;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*43758.5453); }
+    float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+      return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
     void main(){ float h=max(d.y,0.0);
       vec3 c=mix(horizon, vec3(0.20,0.22,0.48), pow(h,0.45));
       c=mix(c, vec3(0.04,0.06,0.18), smoothstep(0.4,1.0,h));
+      vec2 q=d.xz/(h+0.18)*1.6;
+      float n=noise(q)*0.55+noise(q*2.3)*0.3+noise(q*5.1)*0.15;
+      float cloud=smoothstep(0.48,0.78,n)*smoothstep(0.02,0.22,h);
+      c=mix(c, mix(vec3(0.95,0.62,0.52), vec3(0.34,0.30,0.50), smoothstep(0.1,0.6,h)), cloud*0.75);
       float s=max(dot(normalize(d),sun),0.0);
       c+=vec3(1.0,0.55,0.25)*pow(s,24.0)*0.45 + vec3(1.0,0.85,0.6)*smoothstep(0.9992,0.9996,s)*3.0;
       gl_FragColor=vec4(c,1.0);
@@ -218,7 +229,9 @@ const COSTUMES = {
   comet:   {colors:[0x2a1f4f,0xff6ad5,0x17122e], size:0.98},
   storm:   {colors:[0x41505c,0xb6f23a,0x232b33], size:1.08},
   boulder: {colors:[0x8a6f5c,0x5a463a,0x6b5546], size:1.3},
+  plain:   {colors:[0x6b7f9e,0x2c2c33,0x34435e], size:0.98},
 };
+let plain = false;                     // in everyday clothes, with no hero powers
 const HEROES = ['volt','comet','storm','boulder'];
 let skin = '', flying = false;          // '' means your own Web Master suit
 const WEAPONS = ['sword','scythe','axe','hammer'];   // you hold one of these at a time
@@ -254,7 +267,8 @@ function canvasTex(size, draw){
 }
 function facade(wall, glass, cols, winW, winH, metal){
   const lit = [];
-  const map = canvasTex(256, g => {
+  const map = canvasTex(TOUCH ? 256 : 512, (g,size) => {
+    g.scale(size/256, size/256);
     g.fillStyle = wall; g.fillRect(0,0,256,256);
     for(let i=0;i<900;i++){ g.fillStyle = rnd()<0.5?'#00000014':'#ffffff0f'; g.fillRect(rnd()*256, rnd()*256, 3, 3); }
     const cell = 256/cols;
@@ -265,7 +279,17 @@ function facade(wall, glass, cols, winW, winH, metal){
       g.fillStyle = '#ffffff26'; g.fillRect(px, py, winW, winH*0.35);
       g.fillStyle = '#0005'; g.fillRect(px+winW/2-1, py, 2, winH);
       if(rnd() < 0.22) lit.push([px,py]);
+      g.strokeStyle = '#d9d2c488'; g.lineWidth = 1.5; g.strokeRect(px-1, py-1, winW+2, winH+2);    // frame
+      g.fillStyle = '#0005'; g.fillRect(px, py, winW, 3);                                          // shade inside the top
+      g.fillStyle = '#cfc6b6'; g.fillRect(px-4, py+winH+2, winW+8, 3);                             // sill
+      g.fillStyle = '#0004'; g.fillRect(px-4, py+winH+5, winW+8, 3);
     }
+    if(!metal){                                    // brick courses between the windows
+      g.fillStyle = '#00000018';
+      for(let y=0;y<256;y+=6){ const row = y/6, off = row%2 ? 6 : 0;
+        for(let x=-12+off;x<256;x+=12){ if((y%cell) < (cell-winH)/2 || (x%cell) < (cell-winW)/2-6){ g.fillRect(x, y, 12, 1); g.fillRect(x, y, 1, 6); } } }
+    }
+    for(let i=0;i<40;i++){ g.fillStyle = '#0000000c'; g.fillRect(rnd()*256, rnd()*200, 2+rnd()*3, 20+rnd()*50); }   // rain streaks
   });
   const glow = canvasTex(256, g => {
     g.fillStyle = '#000'; g.fillRect(0,0,256,256);
@@ -555,7 +579,13 @@ const streetTex = canvasTex(512, (g,S) => {
   const u = S/SPACING, road = 6*u;
   g.fillStyle = '#2c2e38'; g.fillRect(0,0,S,S);
   for(let i=0;i<2500;i++){ g.fillStyle = rnd()<0.5?'#00000022':'#ffffff0d'; g.fillRect(rnd()*S, rnd()*S, 3, 3); }
+  for(let i=0;i<7;i++){ g.fillStyle = '#1d1f2755'; g.fillRect(rnd()<0.5 ? rnd()*(road-20) : S-road+rnd()*(road-20), rnd()*S, 14+rnd()*14, 20+rnd()*40); }
+  g.strokeStyle = '#14151c99'; g.lineWidth = 1;
+  for(let i=0;i<22;i++){ let x = rnd()*S, y = rnd()<0.5 ? rnd()*road : S-rnd()*road; g.beginPath(); g.moveTo(x,y);
+    for(let k=0;k<5;k++){ x += rnd()*16-8; y += rnd()*16-8; g.lineTo(x,y); } g.stroke(); }
+  for(const [x,y] of [[road/2,S*0.3],[S*0.7,road/2]]){ g.fillStyle = '#4a4b55'; g.beginPath(); g.arc(x,y,9,0,7); g.fill(); g.strokeStyle = '#1b1c22'; g.lineWidth = 2; g.stroke(); }
   g.fillStyle = '#8b8790'; g.fillRect(road, road, S-2*road, S-2*road);
+  for(let i=0;i<900;i++){ g.fillStyle = rnd()<0.5?'#00000018':'#ffffff14'; g.fillRect(road+rnd()*(S-2*road), road+rnd()*(S-2*road), 2, 2); }
   g.strokeStyle = '#6f6b74'; g.lineWidth = 2;
   for(let p=road;p<=S-road;p+=4*u){ g.beginPath(); g.moveTo(p,road); g.lineTo(p,S-road); g.moveTo(road,p); g.lineTo(S-road,p); g.stroke(); }
   g.fillStyle = '#e6b84c';
@@ -575,7 +605,10 @@ function instances(geo, m, list, cast=true){
   im.castShadow = cast; scene.add(im); return im;
 }
 const lampPole = new THREE.CylinderGeometry(0.12,0.16,6,6).translate(0,3,0), lampBulb = new THREE.SphereGeometry(0.42,8,8).translate(0,6.1,0);
-const trunk = new THREE.CylinderGeometry(0.2,0.3,2,6).translate(0,1,0), leaves = new THREE.IcosahedronGeometry(1.5,1).translate(0,2.9,0);
+const trunk = new THREE.CylinderGeometry(0.2,0.3,2,6).translate(0,1,0), leaves = mergeGeometries([[0,2.9,0,1.25],[0.85,2.6,0.2,0.8],[-0.8,2.7,-0.3,0.85],[0.15,3.8,0.1,0.85],[-0.2,2.7,0.85,0.75],[0.2,2.6,-0.85,0.75]]
+  .map(([x,y,z,r]) => { const g = new THREE.IcosahedronGeometry(r,1), v = g.attributes.position;
+    for(let i=0;i<v.count;i++){ const k = 1 + 0.22*Math.sin(v.getX(i)*9+x*5)*Math.sin(v.getY(i)*11)*Math.sin(v.getZ(i)*7+z*3); v.setXYZ(i, v.getX(i)*k, v.getY(i)*k, v.getZ(i)*k); }
+    g.computeVertexNormals(); return g.translate(x,y,z); }));
 const bulbMat = std(0x222222,{emissive:0xffd9a0, emissiveIntensity:2.5}), leafMat = std(0x3f8f5a,{flatShading:true});
 const CH = 4, CHW = CH*SPACING, NEAR = 650, DROP = 950, built = new Map();
 function buildChunk(ci, cj){
@@ -623,17 +656,83 @@ const carBody = new THREE.InstancedMesh(new THREE.BoxGeometry(2.1,0.8,4.4).trans
 const carTop = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8,0.65,2.2).translate(0,1.45,0), std(0x1b2436,{metalness:0.7,roughness:0.2}), cars.length);
 const carLight = new THREE.InstancedMesh(new THREE.BoxGeometry(1.7,0.18,0.1).translate(0,0.8,-2.23), std(0x222222,{emissive:0xfff0c0, emissiveIntensity:3}), cars.length);
 cars.forEach((c,i) => carBody.setColorAt(i, new THREE.Color([0xd8493f,0xf0c230,0x3d7fd9,0xe8e8ee,0x2a9d78][i%5])));
-for(const m of [carBody,carTop,carLight]){ m.frustumCulled = false; m.castShadow = m!==carLight; scene.add(m); }
+const wheel = new THREE.CylinderGeometry(0.42,0.42,0.3,12).rotateZ(Math.PI/2);
+const carWheels = new THREE.InstancedMesh(mergeGeometries([[-1,-1.4],[1,-1.4],[-1,1.4],[1,1.4]].map(([x,z]) => wheel.clone().translate(x,0.42,z))), std(0x14151a,{roughness:0.9}), cars.length);
+const carTail = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8,0.16,0.1).translate(0,0.85,2.23), std(0x330000,{emissive:0xff2a1a, emissiveIntensity:2}), cars.length);
+for(const m of [carBody,carTop,carLight,carWheels,carTail]){ m.frustumCulled = false; m.castShadow = m!==carLight; scene.add(m); }
+let car = null, ride = null;          // ride = your car's model (parked or moving); car = you are driving it
+const carColors = [0xd8493f,0xf0c230,0x3d7fd9,0xe8e8ee,0x2a9d78];
+const paints = carColors.map(c => std(c,{metalness:0.4,roughness:0.35}));
+function carModel(colour){
+  const g = new THREE.Group();
+  for(const [im, m] of [[carBody, paints[colour] || paints[0]], [carTop], [carLight], [carWheels], [carTail]]) mesh(im.geometry, m || im.material, 0,0,0, g, true);
+  scene.add(g); return g;
+}
+const carSpot = c => ({x: c.alongX ? c.s : c.line, z: c.alongX ? c.line : c.s});
+function releaseCar(){
+  if(ride){ scene.remove(ride.model); cars[ride.i].taken = false; }
+  car = ride = null;
+}
+function toggleCar(){
+  if(!playing) return;
+  if(car){                                   // get out on the left side
+    car = null; V.set(0,0,0);
+    P.x += -Math.cos(ride.yaw)*2.4; P.z += Math.sin(ride.yaw)*2.4; pushOut(P); prevP.copy(P);
+    return say('Parked. Press F to get back in', 1.5);
+  }
+  if(P.y > 3 || wall || flip) return say('Get down to the street first', 1.5);
+  const near = (x,z) => Math.hypot(x-P.x, z-P.z) < 6;
+  if(!(ride && near(ride.x, ride.z))){
+    const i = cars.findIndex(c => !c.taken && near(carSpot(c).x, carSpot(c).z));
+    if(i < 0) return say('Walk up to a car, then press F', 1.8);
+    releaseCar();
+    const c = cars[i], at = carSpot(c);
+    c.taken = true;
+    ride = {i, x:at.x, z:at.z, v:0, colour:i%5, yaw: c.alongX ? -c.dir*Math.PI/2 : (c.dir>0?Math.PI:0), model:carModel(i%5)};
+  }
+  car = ride; P.set(car.x, H, car.z); prevP.copy(P); viewP.copy(P); V.set(0,0,0);
+  wall = tether = zip = attack = flip = null; flying = false; grounded = true; yaw = car.yaw;
+  say('W gas · S brake · A D steer · F get out', 3);
+}
+function drive(dt){
+  const ix = (keys.KeyD?1:0)-(keys.KeyA?1:0), iz = (keys.KeyW?1:0)-(keys.KeyS?1:0);
+  car.v += iz * (iz*car.v < 0 ? 45 : 22) * dt;
+  car.v = clamp(car.v * Math.exp((iz ? -0.35 : -1.3)*dt), -12, (keys.ShiftLeft||keys.ShiftRight) ? 42 : 30);
+  car.yaw -= ix * 2.2 * clamp(car.v/10, -1, 1) * dt;
+  const hx = -Math.sin(car.yaw), hz = -Math.cos(car.yaw);
+  P.x += hx*car.v*dt; P.z += hz*car.v*dt; P.y = H;
+  let bumped = false;                        // bump off walls, front and back
+  for(const o of [1.3,-1.3]){
+    const q = {x:P.x+hx*o, z:P.z+hz*o}, r = 1.15;
+    for(const b of nearby(q.x, q.z)){
+      if(b.min[1] > 2 || q.x+r<=b.min[0] || q.x-r>=b.max[0] || q.z+r<=b.min[2] || q.z-r>=b.max[2]) continue;
+      const out = [[b.min[0]-r-q.x,0],[b.max[0]+r-q.x,0],[0,b.min[2]-r-q.z],[0,b.max[2]+r-q.z]].sort((a,c) => Math.abs(a[0]+a[1]) - Math.abs(c[0]+c[1]))[0];
+      q.x += out[0]; q.z += out[1]; P.x += out[0]; P.z += out[1]; bumped = true;
+    }
+  }
+  if(bumped) car.v *= Math.exp(-8*dt);
+  P.x = clamp(P.x,-LIMIT,LIMIT); P.z = clamp(P.z,-LIMIT,LIMIT);
+  car.x = P.x; car.z = P.z; grounded = true;
+  V.set(hx*car.v, 0, hz*car.v);
+}
+function toggleDisguise(){
+  if(!playing || car) return;
+  if(!plain && (wall || tether || zip || flying || !grounded)) return say('Stand on the ground to change', 1.5);
+  plain = !plain;
+  say(plain ? 'Everyday clothes — no webs or climbing' : 'Suited up!', 1.8);
+}
 function moveCars(dt){
   cars.forEach((c,i) => {
-    c.s += c.v*c.dir*dt;
+    const at = carSpot(c);
+    const waiting = !car && P.y < 3 && Math.hypot(at.x-P.x, at.z-P.z) < 9;      // traffic stops for you
+    if(!waiting) c.s += c.v*c.dir*dt;
     if(c.s > LIMIT) c.s -= 2*LIMIT; if(c.s < -LIMIT) c.s += 2*LIMIT;
     dummy.position.set(c.alongX?c.s:c.line, 0, c.alongX?c.line:c.s);
     dummy.rotation.set(0, c.alongX ? -c.dir*Math.PI/2 : (c.dir>0?Math.PI:0), 0);
-    dummy.updateMatrix();
-    for(const m of [carBody,carTop,carLight]) m.setMatrixAt(i, dummy.matrix);
+    dummy.scale.setScalar(c.taken ? 0 : 1); dummy.updateMatrix(); dummy.scale.setScalar(1);
+    for(const m of [carBody,carTop,carLight,carWheels,carTail]) m.setMatrixAt(i, dummy.matrix);
   });
-  for(const m of [carBody,carTop,carLight]) m.instanceMatrix.needsUpdate = true;
+  for(const m of [carBody,carTop,carLight,carWheels,carTail]) m.instanceMatrix.needsUpdate = true;
 }
 
 // Ray against every building (slab test). Returns {t, point, b} or null.
@@ -876,6 +975,13 @@ function dress(fig, id, gold){
   if(fig.extra){ fig.body.remove(fig.extra); fig.extra.traverse(o => o.geometry?.dispose()); }
   const g = fig.extra = new THREE.Group(); fig.body.add(g);
   const add = (geo,m,x,y,z) => mesh(geo, m, x,y,z, g, false);
+  if(id==='plain'){                       // a face and hair over the mask
+    const skinTone = std(0xc98f66), hair = std(0x2b1c12), eye = std(0x17120f);
+    add(new THREE.SphereGeometry(0.212,18,14), skinTone, 0,0.89,0).scale.set(0.97,1.18,1.06);
+    add(new THREE.SphereGeometry(0.232,18,10,0,Math.PI*2,0,Math.PI*0.42), hair, 0,0.93,0.02).scale.set(0.98,1.18,1.08);
+    for(const x of [-0.07,0.07]) add(new THREE.SphereGeometry(0.024,8,8), eye, x,0.92,-0.222);
+    add(new THREE.BoxGeometry(0.08,0.015,0.02), eye, 0,0.8,-0.215);
+  }
   if(id==='volt'){
     for(const x of [-0.4,0.4]) add(new THREE.BoxGeometry(0.3,0.16,0.32), fig.cloth[1], x,0.64,0);
     for(const x of [-0.18,0.18]){ add(new THREE.BoxGeometry(0.16,0.52,0.2), fig.cloth[0], x,0.3,0.3); add(new THREE.ConeGeometry(0.08,0.18,8), glowMat(0x6fd8ff,2), x,-0.03,0.3).rotation.x = Math.PI; }
@@ -901,7 +1007,7 @@ function swapHero(){
   say(skin ? `You are ${SHOP.find(i => i.id===skin).name}` : 'You are Web Master', 1.5);
 }
 function toggleFly(){
-  if(!playing) return;
+  if(!playing || car || plain) return;
   if(skin !== 'volt' || !owned.flight) return say('Flying needs Volt Pilot and the Flight Jets', 2);
   if(indoors()) return say('Fly outside', 1.2);
   flying = !flying; tether = zip = wall = null;
@@ -938,8 +1044,8 @@ function updateShop(dt){
   shopLight.intensity = here && P.y < ROOM ? 260 : 0;
   if(here) shopLight.position.set(here.cell[0]*SPACING, ROOM-2, here.cell[1]*SPACING);
   for(const it of SHOP){ it.item.rotation.y += dt*1.1; it.item.visible = !owned[it.id]; }
-  for(const [id, list] of Object.entries(wear)) list.forEach(o => o.visible = WEAPONS.includes(id) ? weapon===id : !!owned[id]);
-  dress(hero, skin, owned.gold);
+  for(const [id, list] of Object.entries(wear)) list.forEach(o => o.visible = !plain && (WEAPONS.includes(id) ? weapon===id : !!owned[id]));
+  dress(hero, plain ? 'plain' : skin, owned.gold);
   const it = nearShop(), btn = $('buy');
   btn.style.display = it && !owned[it.id] ? 'block' : 'none';
   if(it && !owned[it.id]) btn.textContent = money >= it.price ? `B · BUY ${it.name} $${it.price}` : `${it.name} $${it.price} (need $${it.price-money} more)`;
@@ -999,6 +1105,7 @@ let flip = null, flipCd = 0, msgTimer = 0, spaceHeld = 0, spaceUsed = false;
 function say(text, sec=2){ $('msg').textContent = text; $('msg').style.opacity = 1; msgTimer = sec; }
 
 function reset(){
+  releaseCar(); plain = false;
   P.set(SPACING/2, H, SPACING/2); prevP.copy(P); viewP.copy(P); V.set(0,0,0);
   yaw = 0; pitch = 0.08; grounded = true;
   wall = tether = zip = attack = flip = null; got = 0; time = 0; flying = false; hp = maxHp(); knocked = 0; wave = 0; waveT = 2;
@@ -1246,7 +1353,7 @@ function findAnchor(forZip){
   return null;
 }
 function startSwing(){
-  if(!playing || tether || indoors()) return;
+  if(!playing || tether || indoors() || car || plain) return;
   flying = false;
   const hit = findAnchor(false);
   if(!hit) return;
@@ -1276,7 +1383,7 @@ function aimedEnemy(){
   return best;
 }
 function webShot(){
-  if(!playing) return;
+  if(!playing || car || plain) return;
   const e = aimedEnemy();
   if(e){ stunEnemy(e, 5); shot.userData.e = e; shotT = 0.18; return; }
   const hit = findAnchor(true);
@@ -1285,7 +1392,7 @@ function webShot(){
   zip = {a:hit.point, t:0};
 }
 function punch(){
-  if(!playing || cooldown > 0 || wall || stunT > 0) return;
+  if(!playing || car || cooldown > 0 || wall || stunT > 0) return;
   if(flip) return;
   const target = nearestSeen(6);
   combo = comboT > 0 ? combo%3 + 1 : 1; comboT = 0.9;
@@ -1302,7 +1409,7 @@ function nearestFoe(range){
   return best;
 }
 function dodge(){
-  if(!playing || dodgeCd > 0 || !grounded || wall) return;
+  if(!playing || car || dodgeCd > 0 || !grounded || wall) return;
   const ix = (keys.KeyD?1:0)-(keys.KeyA?1:0), iz = (keys.KeyW?1:0)-(keys.KeyS?1:0);
   dodgeDir.set(-Math.sin(yaw)*iz + Math.cos(yaw)*ix, 0, -Math.cos(yaw)*iz - Math.sin(yaw)*ix);
   if(!dodgeDir.lengthSq()) dodgeDir.set(Math.sin(yaw), 0, Math.cos(yaw));   // no key: hop back
@@ -1310,6 +1417,7 @@ function dodge(){
 }
 // holding Space: fire a line at the closest building you're facing and pull in to it
 function webToWall(){
+  if(car || plain) return;
   for(const off of [0, 0.4, -0.4, 0.8, -0.8, 1.57, -1.57]){
     const a = yaw + off;
     const hit = raycast(P, new V3(-Math.sin(a), 0, -Math.cos(a)), 45);
@@ -1325,13 +1433,13 @@ function leap(){
   V.set(wall.nx*18, 17, wall.nz*18); wall = null; spaceUsed = true;
 }
 function kick(){
-  if(!playing || cooldown > 0 || wall || flip || stunT > 0) return;
+  if(!playing || car || cooldown > 0 || wall || flip || stunT > 0) return;
   cooldown = 0.5; combo = 0;
   attack = {e:nearestSeen(7), t:0, done:false, n:1, kick:true};
 }
 // backflip away, then spring forward into a heavy kick
 function flipKick(){
-  if(!playing || flipCd > 0 || wall || zip || tether || stunT > 0) return;
+  if(!playing || car || plain || flipCd > 0 || wall || zip || tether || stunT > 0) return;
   flip = {t:0, e:nearestSeen(14), done:false, dir:new V3()};
   flipCd = 1.3; attack = null; dodgeT = 0;
   if(flip.e) flip.dir.set(flip.e.p.x-P.x, 0, flip.e.p.z-P.z).normalize();
@@ -1347,7 +1455,7 @@ function nearestSeen(range){
   return target;
 }
 function jump(){
-  if(wall || flying) return;                      // on a wall, Space is the web climb
+  if(car || wall || flying) return;                      // on a wall, Space is the web climb
   else if(grounded){ V.y = skin==='comet' ? 28 : owned.jump ? 24 : 16; grounded = false; }
   else if(tether){ stopSwing(); V.y += 7; }
 }
@@ -1358,7 +1466,9 @@ function press(code){
   keys[code] = true; lit(code, true);
   if(!playing) return;
   if(code==='KeyE') startSwing();
-  if(code==='KeyQ' || code==='KeyF') punch();
+  if(code==='KeyQ') punch();
+  if(code==='KeyF') toggleCar();
+  if(code==='KeyN') toggleDisguise();
   if(code==='KeyC') kick();
   if(code==='KeyZ') flipKick();
   if(code==='KeyX'){ if(wall) leap(); else dodge(); }
@@ -1472,6 +1582,7 @@ function step(dt){
   if(sinceHit > (owned.charm ? 2 : 4)) hp = Math.min(maxHp(), hp + (owned.charm ? 30 : 12)*dt);
   if(inLair()){ hp = Math.min(maxHp(), hp + 45*dt); if(!wasInLair && grounded){ say(indoors() ? "Welcome home — walk up to the gear" : "WEB MASTER'S LAIR — health restoring", 2.5); wasInLair = true; } }
   else wasInLair = false;
+  if(car) return drive(dt);
   if(keys.KeyE && !tether && !zip && !wall && !grounded && retry <= 0){ retry = 0.12; startSwing(); }
 
   if(wall){                                   // climbing
@@ -1543,7 +1654,7 @@ function step(dt){
     if(!h) continue;
     const nx = h.axis===0 ? h.s : 0, nz = h.axis===2 ? h.s : 0;
     V.setComponent(h.axis, 0);
-    const climbing = wish.x*nx + wish.z*nz < -0.15 && !tether && !flip && !flying && !indoors();
+    const climbing = wish.x*nx + wish.z*nz < -0.15 && !tether && !flip && !flying && !plain && !indoors();
     if(zip || climbing){ wall = {b:h.b.whole||h.b, nx, nz}; zip = null; attack = null; V.set(0,0,0); }
   }
 
@@ -1599,6 +1710,9 @@ function step(dt){
 function animate(dt){
   const f = hero, k = damp(16, dt);
   f.root.position.copy(viewP);
+  f.root.visible = !car;
+  if(ride){ ride.model.position.set(car ? viewP.x : ride.x, 0, car ? viewP.z : ride.z); ride.model.rotation.y = ride.yaw; }
+  if(car && Math.abs(car.v) > 2) yaw += Math.atan2(Math.sin(car.yaw-yaw), Math.cos(car.yaw-yaw)) * damp(3, dt);
   const flat = Math.hypot(V.x, V.z);
   if(wall) turnToward(f.root, Math.atan2(wall.nx, wall.nz), k);
   else if(flip) turnToward(f.root, Math.atan2(-flip.dir.x, -flip.dir.z), damp(30,dt));
@@ -1658,6 +1772,11 @@ function animate(dt){
   camDist += (want - camDist)*damp(5, dt);
   camera.position.copy(look).addScaledVector(back, block ? Math.max(1.2, Math.min(camDist, block.t-0.5)) : camDist);
   if(camera.position.y < 0.6) camera.position.y = 0.6;
+  const run = grounded && !indoors() ? Math.min(1, Math.hypot(V.x,V.z)/14) : 0;
+  stride += Math.hypot(V.x,V.z)*(1/60)*0.9;
+  if(grounded && fallSpeed < -14) dip = Math.min(0.7, -fallSpeed*0.018);
+  fallSpeed = grounded ? 0 : V.y; dip *= 0.88;
+  camera.position.y += Math.sin(stride*2)*0.07*run - dip;
   camera.lookAt(camera.position.clone().add(dir));
   camera.fov += (68 + Math.min(22, Math.max(0, speed-16)*0.45) - camera.fov)*damp(5, dt);
   camera.updateProjectionMatrix();
@@ -1667,6 +1786,7 @@ function animate(dt){
   sun.position.copy(viewP).addScaledVector(sunDir, 220); sun.target.position.copy(viewP);
 }
 
+let stride = 0, dip = 0, fallSpeed = 0;
 const map = $('map').getContext('2d');
 function radar(){
   map.clearRect(0,0,320,320);
@@ -1746,6 +1866,7 @@ const heroes = () => [P, ...[...net.peers.values()].map(q => q.p)];
 const status = text => { $('status').textContent = text; };
 
 function respawn(){
+  releaseCar();
   const spot = [[23,23],[23,-23],[-23,23],[-23,-23],[23,69],[69,23],[-23,69],[-69,23],[69,-23],[23,-69],[-69,-23]][net.id];
   P.set(spot[0], H, spot[1]); prevP.copy(P); viewP.copy(P); V.set(0,0,0);
   wall = tether = zip = attack = flip = null; grounded = true; hp = maxHp(); stunT = 0;
@@ -1753,6 +1874,7 @@ function respawn(){
 // returns true if it knocked you out
 function takeHit(dmg, kx, kz){
   if(zip || flip || dodgeT > 0) return false;
+  if(car){ dmg *= 0.3; kx = kz = 0; }          // the car protects you
   hp -= dmg * (owned.shield ? 0.7 : 1) * (owned.gold ? 0.5 : 1) * (skin==='boulder' ? 0.5 : skin==='volt' ? 0.75 : 1); sinceHit = 0; hurt = 0.5; wall = null; V.x += kx; V.z += kz;
   return hp <= 0;
 }
@@ -1835,22 +1957,27 @@ function addPeer(id){
 }
 function dropPeer(id){
   const q = net.peers.get(id); if(!q) return;
-  net.peers.delete(id); scene.remove(q.rope); removeEnemy(q);
+  net.peers.delete(id); if(q.carMesh) scene.remove(q.carMesh); scene.remove(q.rope); removeEnemy(q);
   const i = enemies.indexOf(q); if(i >= 0) enemies.splice(i,1);
 }
 function myState(){
   const a = tether?.a || zip?.a;
   const anim = wall ? 1 : flip ? 5 : attack ? (attack.kick ? 4 : 3) : a ? 2 : grounded ? 0 : 6;
-  return [P.x, P.y, P.z, hero.root.rotation.y, anim, a?1:0, a?.x||0, a?.y||0, a?.z||0, hp, HEROES.indexOf(skin)];
+  return [P.x, P.y, P.z, car ? car.yaw : hero.root.rotation.y, anim, a?1:0, a?.x||0, a?.y||0, a?.z||0, hp, HEROES.indexOf(skin), car ? car.colour+1 : 0, plain?1:0];
 }
 function applyState(q, s){
   if(!Array.isArray(s)) return;
   q.skin = HEROES[s[10]] || '';
+  q.car = Math.round(clamp(num(s[11]), 0, 5)); q.plain = !!s[12];
   q.goal.set(num(s[0]), num(s[1]), num(s[2])); q.ry = num(s[3], 100); q.anim = num(s[4]);
   q.anchor = s[5] ? new V3(num(s[6]), num(s[7]), num(s[8])) : null;
 }
 function drawPeer(q, dt){
-  tagPeer(q); dress(q.f, q.skin || '');
+  tagPeer(q); dress(q.f, q.plain ? 'plain' : q.skin || '');
+  q.f.body.visible = !q.car;
+  if(q.carMesh && q.carColour !== q.car){ scene.remove(q.carMesh); q.carMesh = null; }
+  if(q.car && !q.carMesh){ q.carMesh = carModel(q.car-1); q.carColour = q.car; }
+  if(q.carMesh){ q.carMesh.position.set(q.p.x, 0, q.p.z); q.carMesh.rotation.y = q.ry; }
   const k = damp(16, dt), moved = q.p.clone();
   if(q.p.distanceTo(q.goal) > 25) q.p.copy(q.goal); else q.p.lerp(q.goal, k);
   const flat = Math.hypot(q.p.x-moved.x, q.p.z-moved.z)/Math.max(dt, 1e-3);
@@ -1920,7 +2047,7 @@ function updateNet(dt){
   net.tick = net.conns.size > 4 ? 1/12 : 1/15;
   if(net.guest){ toHost({t:'me', s:myState()}); return; }
   const players = {0: myState()};
-  for(const [id, q] of net.peers) players[id] = [q.goal.x, q.goal.y, q.goal.z, q.ry, q.anim, q.anchor?1:0, q.anchor?.x||0, q.anchor?.y||0, q.anchor?.z||0, 0, HEROES.indexOf(q.skin)];
+  for(const [id, q] of net.peers) players[id] = [q.goal.x, q.goal.y, q.goal.z, q.ry, q.anim, q.anchor?1:0, q.anchor?.x||0, q.anchor?.y||0, q.anchor?.z||0, 0, HEROES.indexOf(q.skin), q.car||0, q.plain?1:0];
   const list = enemies.filter(e => e.player === undefined).map(e =>
     [e.id, e.p.x, e.p.y, e.p.z, e.f.root.rotation.y, e.boss?1:0, e.stun>0?1:0, e.windup>0?1:0, e.ko>0?1:0]);
   const short = v => Math.round(v*100)/100;              // two decimals is plenty
@@ -2052,7 +2179,7 @@ $('buy').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropag
 $('buy').addEventListener('mousedown', e => e.stopPropagation());
 
 // for testing from the console
-window.game = {hp:() => hp, webbed:() => webbedT, setWave:v => { wave = v; }, skin:() => skin, flying:() => flying, weapon:() => weapon, swapWeapon, SHOP, owned, buy, money:() => money, setMoney:v => { money = v; },net, P, V, kick, flipKick, flipping:() => !!flip, raid, raidStats, gear, stunPods, keys, enemies, buildings, frame, startSwing, stopSwing, webShot, punch, jump, reset, startWave,
+window.game = {car:() => car, plain:() => plain, cars, hp:() => hp, webbed:() => webbedT, setWave:v => { wave = v; }, skin:() => skin, flying:() => flying, weapon:() => weapon, swapWeapon, SHOP, owned, buy, money:() => money, setMoney:v => { money = v; },net, P, V, kick, flipKick, flipping:() => !!flip, raid, raidStats, gear, stunPods, keys, enemies, buildings, frame, startSwing, stopSwing, webShot, punch, jump, reset, startWave,
   state:() => ({grounded, wall:!!wall, tether:!!tether, zip:!!zip, hp, knocked, wave, playing}),
   look:(y,p) => { yaw = y; pitch = p; }};
 </script>

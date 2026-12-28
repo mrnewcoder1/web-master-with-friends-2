@@ -1252,8 +1252,20 @@ function reset(){
 // ---------- people to save ----------
 const NEED = 3;
 let powered = false;                   // you earn your hero suit by saving people
+// extra people waiting on streets all over the middle of the city, the same spots every time
+function morePeople(count){
+  const list = []; let n = 7;
+  const next = () => (n = (n * 48271) % 2147483647) / 2147483647;
+  while(list.length < count){
+    const line = (Math.floor(next()*14) - 7 + 0.5)*SPACING, along = Math.round((next()*2-1)*320);
+    const [x,z] = list.length % 2 ? [along, line] : [line, along];
+    if(Math.hypot(x-23, z-23) < 70 || list.some(q => Math.hypot(q[0]-x, q[1]-z) < 60)) continue;
+    list.push([x, z, 1 + (list.length % 3 === 0 ? 1 : 0)]);
+  }
+  return list;
+}
 const people = [[23,62,1],[66,23,1],[-23,-44,2], [161,40,1],[-115,-70,2],[30,207,1],[-207,115,2],[253,-161,1],
-  [-69,-253,2],[115,299,1],[-299,-23,2],[345,150,1],[-161,322,2]].map(([x,z,guards], i) => {
+  [-69,-253,2],[115,299,1],[-299,-23,2],[345,150,1],[-161,322,2], ...morePeople(37)].map(([x,z,guards], i) => {
   const f = figure({suit:[0xe0a13a,0x4fae72,0xc86bb0][i%3], trim:0x3a3a46, legs:0x2b3550, eye:0x222222});
   dress(f, 'plain'); slim(f.root); f.root.traverse(o => o.castShadow = false); f.root.position.set(x, H, z);
   const sign = label('HELP!', '#ffffff'); sign.position.y = 2.1; f.root.add(sign);
@@ -2110,7 +2122,7 @@ function radar(){
   for(const b of beacons) if(b.visible) dot(b.position.x, b.position.z, '#5fffe0', 5);
   for(const e of enemies) if(!e.ko) dot(e.p.x, e.p.z, '#ff4a4a', 8);
   for(const it of SHOP) if(!owned[it.id]) dot(it.cell[0]*SPACING, it.cell[1]*SPACING, it.hero ? '#ffd23f' : '#2dff5a', 7);
-  for(const p of people) if(!p.saved && p !== carriedPerson) dot(p.x, p.z, '#ff7a1a', 8);
+  for(const p of people) if(!p.saved && p !== carriedPerson && Math.hypot(p.x-P.x, p.z-P.z) < 220) dot(p.x, p.z, '#ff7a1a', 8);
   for(const w of wrecks) dot(w.x, w.z, '#ff7a1a', 11);
   dot(HX, HZ, '#ffffff', 13); dot(HX, HZ, '#e02b2b', 6);
   dot(LX, LZ, '#2f7bff', 12);

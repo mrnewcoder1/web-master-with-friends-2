@@ -692,13 +692,15 @@ function toggleCar(){
   }
   car = ride; P.set(car.x, H, car.z); prevP.copy(P); viewP.copy(P); V.set(0,0,0);
   wall = tether = zip = attack = flip = null; flying = false; grounded = true; yaw = car.yaw;
-  say('W gas · S brake · A D steer · F get out', 3);
+  say('W or ↑ gas · S or ↓ brake · A D or ← → steer · F get out', 3);
 }
 function drive(dt){
-  const ix = (keys.KeyD?1:0)-(keys.KeyA?1:0), iz = (keys.KeyW?1:0)-(keys.KeyS?1:0);
+  const ix = (keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0), iz = (keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
+  if(ix && !iz && car.v > -1 && car.v < 8) car.v += 24*dt;        // steering alone rolls the car round
   car.v += iz * (iz*car.v < 0 ? 45 : 22) * dt;
   car.v = clamp(car.v * Math.exp((iz ? -0.35 : -1.3)*dt), -12, (keys.ShiftLeft||keys.ShiftRight) ? 42 : 30);
-  car.yaw -= ix * 2.2 * clamp(car.v/10, -1, 1) * dt;
+  if(ix && car.v > 18) car.v += (18 - car.v) * damp(2.5, dt);         // ease off so the corner is tight
+  car.yaw -= ix * 3 * clamp(car.v/4, -1, 1) * dt;
   const hx = -Math.sin(car.yaw), hz = -Math.cos(car.yaw);
   P.x += hx*car.v*dt; P.z += hz*car.v*dt; P.y = H;
   let bumped = false;                        // bump off walls, front and back
@@ -1712,7 +1714,7 @@ function animate(dt){
   f.root.position.copy(viewP);
   f.root.visible = !car;
   if(ride){ ride.model.position.set(car ? viewP.x : ride.x, 0, car ? viewP.z : ride.z); ride.model.rotation.y = ride.yaw; }
-  if(car && Math.abs(car.v) > 2) yaw += Math.atan2(Math.sin(car.yaw-yaw), Math.cos(car.yaw-yaw)) * damp(3, dt);
+  if(car && Math.abs(car.v) > 2) yaw += Math.atan2(Math.sin(car.yaw-yaw), Math.cos(car.yaw-yaw)) * damp(6, dt);
   const flat = Math.hypot(V.x, V.z);
   if(wall) turnToward(f.root, Math.atan2(wall.nx, wall.nz), k);
   else if(flip) turnToward(f.root, Math.atan2(-flip.dir.x, -flip.dir.z), damp(30,dt));
@@ -1828,8 +1830,8 @@ function hud(dt){
 let acc = 0;
 function frame(dt, draw=true){
   if(playing || net.on){           // with friends the city keeps running behind the menu
-    const turn = (keys.ArrowLeft?1:0)-(keys.ArrowRight?1:0);
-    const tilt = (keys.ArrowUp?1:0)-(keys.ArrowDown?1:0);
+    const turn = car ? 0 : (keys.ArrowLeft?1:0)-(keys.ArrowRight?1:0);
+    const tilt = car ? 0 : (keys.ArrowUp?1:0)-(keys.ArrowDown?1:0);
     yaw += turn*2.6*dt;
     pitch = clamp(pitch + tilt*1.8*dt, -1.2, 1.2);
     acc += dt;

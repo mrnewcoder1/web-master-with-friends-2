@@ -36,6 +36,7 @@
   #pad button.on b{color:#111}
   #pad button.on{background:#ffb020;color:#111}
   #pad #suit{left:50%;top:10px;transform:translateX(-50%);width:auto;height:auto;padding:12px 18px;border-radius:12px;font-size:15px!important;background:#c22f3d;pointer-events:auto;white-space:nowrap}
+  #pad #suit.human{background:#2457a8}
   #pad #suit.locked{background:#0b1020cc;color:#6dff8f}
   @media (orientation:portrait){ body.touch #pad #suit{left:auto;right:8px;top:112px;transform:none;zoom:1;padding:9px 12px;font-size:12px!important} }
   @media (orientation:portrait){ body.touch #pad>button{zoom:.74} body.touch #stick{zoom:.8} }
@@ -90,7 +91,7 @@
   <button data-key="KeyG" style="right:168px;bottom:112px"><b>G</b>STUN</button>
   <button data-key="KeyT" style="right:168px;bottom:184px"><b>T</b>SWAP</button>
   <button data-key="KeyF" style="right:24px;bottom:320px"><b>F</b>CAR</button>
-  <button id="suit" data-key="KeyN">BECOME HERO</button>
+  <button id="suit" data-key="KeyN">ORIGINAL</button>
   <button data-key="KeyH" style="right:168px;bottom:256px"><b>H</b>HERO</button>
   <button data-key="KeyJ" style="right:96px;bottom:244px"><b>J</b>FLY</button>
   <button id="pausebtn" data-key="Escape" style="right:112px;top:8px;width:44px;height:44px">II</button>
@@ -785,6 +786,7 @@ function toggleDisguise(){
   if(!powered) return say(`Save ${NEED-savedCount()} more to get your hero suit (white dots)`, 2);
   if(!plain && (wall || tether || zip || flying || !grounded)) return say('Stand on the ground to change', 1.5);
   plain = !plain;
+  if(!plain && skin){ skin = ''; save(); }
   hp = Math.min(hp, maxHp());
   say(plain ? 'Just a normal person — all powers off' : 'Suited up! Powers back', 1.8);
 }
@@ -2041,8 +2043,8 @@ function hud(dt){
   hurt = Math.max(0, hurt - dt); $('flash').style.opacity = hurt*1.6;
   $('hpfill').style.width = Math.max(0, hp/maxHp()*100) + '%';
   $('cash').textContent = `$${money}`;
-  const suitText = !powered ? `LOCKED: SAVE ${NEED-savedCount()} MORE` : plain ? 'BECOME HERO (N)' : 'BE HUMAN (N)';
-  if($('suit').textContent !== suitText){ $('suit').textContent = suitText; $('suit').classList.toggle('locked', !powered); }
+  const suitText = !powered ? `ORIGINAL: HUMAN · SAVE ${NEED-savedCount()} MORE` : plain ? 'ORIGINAL: HUMAN (N)' : `${skin ? SHOP.find(i => i.id===skin).name : 'ORIGINAL: HERO'} (N)`;
+  if($('suit').textContent !== suitText){ $('suit').textContent = suitText; $('suit').classList.toggle('locked', !powered); $('suit').classList.toggle('human', powered && plain); }
   $('info').innerHTML = (carried ? `<b style="color:#ff8a8a">TAKE THEM TO THE HOSPITAL ${Math.hypot(HX-P.x, HZ-P.z).toFixed(0)} m</b><br>` : powered ? `People saved ${savedCount()}/${people.length} (white dots)<br>` : `<b style="color:#fff">SAVE PEOPLE ${savedCount()}/${NEED} (white dots)</b><br>`) + `Wave <b>${wave}</b> · Bad guys left <b>${enemies.filter(e=>!e.ko).length}</b> · KOs ${knocked}<br>` +
     `Beacons ${got}/${beacons.length} · Time ${time.toFixed(0)}s<br>Height ${Math.max(0,P.y-H).toFixed(0)} m · Speed ${V.length().toFixed(0)}` +
     (wall ? ' · Climbing' : '') +

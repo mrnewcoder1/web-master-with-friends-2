@@ -240,14 +240,15 @@ const HEROES = ['volt','comet','storm','boulder'];
 let skin = '', flying = false;          // '' means your own Web Master suit
 const WEAPONS = ['sword','scythe','axe','hammer'];   // you hold one of these at a time
 let weapon = null;
-let money = 0; const owned = {};
+let money = 0, rescues = 0; const owned = {};
+const GOAL = 10;                        // rescues that earn the flying armor
 // each username keeps its own money and gear on this phone or computer
 let saveKey = SAVE;
 function loadSave(key){
-  saveKey = key; money = 0; weapon = null; skin = '';
+  saveKey = key; rescues = 0; money = 0; weapon = null; skin = '';
   for(const it of SHOP) owned[it.id] = false;
   try { const d = JSON.parse(localStorage.getItem(key));
-    money = Math.max(0, Math.floor(d.money) || 0); for(const it of SHOP) owned[it.id] = !!d.owned?.[it.id]; weapon = d.weapon; skin = d.skin || '';
+    money = Math.max(0, Math.floor(d.money) || 0); for(const it of SHOP) owned[it.id] = !!d.owned?.[it.id]; weapon = d.weapon; skin = d.skin || ''; rescues = Math.max(0, Math.floor(d.rescues) || 0);
   } catch {}
   if(!owned[weapon]) weapon = WEAPONS.find(w => owned[w]) || null;
   if(!HEROES.includes(skin) || !owned[skin]) skin = '';
@@ -262,7 +263,7 @@ function useProfile(name){
   loadSave(key);
 }
 loadSave(SAVE);
-function save(){ try { localStorage.setItem(saveKey, JSON.stringify({money, owned, weapon, skin})); } catch {} }
+function save(){ try { localStorage.setItem(saveKey, JSON.stringify({money, owned, weapon, skin, rescues})); } catch {} }
 const has = id => !plain && !!owned[id];          // bought powers only work in your hero suit
 const suit = () => plain ? '' : skin;
 const inHand = () => plain ? null : weapon;
@@ -1362,6 +1363,7 @@ function updateWrecks(dt){
     putToBed(f, p); burst(P);
     if(p){ save1(p); p.f.root.visible = true; }
     else { earn(PAY_RESCUE); say(`You saved a life! +$${PAY_RESCUE}`, 3); }
+    countRescue();
   }
 }
 
@@ -1401,6 +1403,16 @@ function putToBed(f, person){
   f.root.position.set(bed.x, 1.4, bed.z); f.root.rotation.set(-Math.PI/2, bed.yaw, 0, 'YXZ'); f.root.scale.setScalar(1); f.root.visible = true;
   pose(f, [0.1,-0.15,0.1,0,0,0], [0.1,0.15,0.1,0,0,0], 0, 1);
   bed.f = f; bed.person = person; if(person) person.inBed = true;
+}
+
+// ---------- ten rescues earn the flying armor ----------
+function countRescue(){
+  rescues++;
+  if(rescues === GOAL){
+    owned.volt = owned.flight = true; skin = 'volt'; powered = true; plain = false; hp = maxHp(); burst(P); burst(P);
+    say(`${GOAL} PEOPLE SAVED! You are VOLT PILOT — press J to fly`, 5);
+  }
+  save();
 }
 
 // ---------- bad guys ----------
@@ -2119,7 +2131,7 @@ function hud(dt){
   $('cash').textContent = `$${money}`;
   const suitText = !powered ? `ORIGINAL: HUMAN · SAVE ${NEED-savedCount()} MORE` : plain ? 'ORIGINAL: HUMAN (N)' : `${skin ? SHOP.find(i => i.id===skin).name : 'ORIGINAL: HERO'} (N)`;
   if($('suit').textContent !== suitText){ $('suit').textContent = suitText; $('suit').classList.toggle('locked', !powered); $('suit').classList.toggle('human', powered && plain); }
-  $('info').innerHTML = (carried ? `<b style="color:#ff8a8a">TAKE THEM TO THE HOSPITAL ${Math.hypot(HX-P.x, HZ-P.z).toFixed(0)} m</b><br>` : powered ? `People saved ${savedCount()}/${people.length} (orange dots)<br>` : `<b style="color:#fff">SAVE PEOPLE ${savedCount()}/${NEED} (orange dots)</b><br>`) + `Wave <b>${wave}</b> · Bad guys left <b>${enemies.filter(e=>!e.ko).length}</b> · KOs ${knocked}<br>` +
+  $('info').innerHTML = (carried ? `<b style="color:#ff8a8a">TAKE THEM TO THE HOSPITAL ${Math.hypot(HX-P.x, HZ-P.z).toFixed(0)} m</b><br>` : powered ? (rescues < GOAL ? `Rescues ${rescues}/${GOAL} to fly (orange dots)<br>` : `People saved ${rescues} (orange dots)<br>`) : `<b style="color:#fff">SAVE PEOPLE ${savedCount()}/${NEED} (orange dots)</b><br>`) + `Wave <b>${wave}</b> · Bad guys left <b>${enemies.filter(e=>!e.ko).length}</b> · KOs ${knocked}<br>` +
     `Beacons ${got}/${beacons.length} · Time ${time.toFixed(0)}s<br>Height ${Math.max(0,P.y-H).toFixed(0)} m · Speed ${V.length().toFixed(0)}` +
     (wall ? ' · Climbing' : '') +
     `<br>Lair ${Math.hypot(LX-P.x, LZ-P.z).toFixed(0)} m away (blue dot, light beam)<br>Villain base: ${raid.cleared}/${RAIDS} raids beaten (pink dot, red beam)<br>Gear ${Object.values(gear).filter(Boolean).length}/4<br>Shop items ${SHOP.filter(it=>owned[it.id]).length}/${SHOP.length} (green and yellow dots)<br>Weapon: ${weapon ? weapon.toUpperCase() : 'fists'} · $${BOUNTY} per knockout` + netLine();
@@ -2490,7 +2502,7 @@ $('suit').addEventListener('mousedown', e => e.stopPropagation());
 $('suit').addEventListener('click', e => { e.stopPropagation(); e.currentTarget.blur(); if(!TOUCH) toggleDisguise(); });
 
 // for testing from the console
-window.game = {beds, locals, base:{x:BX, z:BZ}, punch, raid, wrecks, trafficCrash, carried:() => carried, hospital:{x:HX, z:HZ}, people, powered:() => powered, setPowered:v => { powered = v; plain = !v; }, car:() => car, plain:() => plain, cars, hp:() => hp, webbed:() => webbedT, setWave:v => { wave = v; }, skin:() => skin, flying:() => flying, weapon:() => weapon, swapWeapon, SHOP, owned, buy, money:() => money, setMoney:v => { money = v; },net, P, V, kick, flipKick, flipping:() => !!flip, raid, raidStats, gear, stunPods, keys, enemies, buildings, frame, startSwing, stopSwing, webShot, punch, jump, reset, startWave,
+window.game = {rescues:() => rescues, beds, locals, base:{x:BX, z:BZ}, punch, raid, wrecks, trafficCrash, carried:() => carried, hospital:{x:HX, z:HZ}, people, powered:() => powered, setPowered:v => { powered = v; plain = !v; }, car:() => car, plain:() => plain, cars, hp:() => hp, webbed:() => webbedT, setWave:v => { wave = v; }, skin:() => skin, flying:() => flying, weapon:() => weapon, swapWeapon, SHOP, owned, buy, money:() => money, setMoney:v => { money = v; },net, P, V, kick, flipKick, flipping:() => !!flip, raid, raidStats, gear, stunPods, keys, enemies, buildings, frame, startSwing, stopSwing, webShot, punch, jump, reset, startWave,
   state:() => ({grounded, wall:!!wall, tether:!!tether, zip:!!zip, hp, knocked, wave, playing}),
   look:(y,p) => { yaw = y; pitch = p; }};
 </script>

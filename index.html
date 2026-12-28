@@ -98,7 +98,7 @@
 <button id="buy" data-buy></button>
 <div id="menu"><div id="card">
   <h1>SKYZIP SQUAD</h1>
-  <div>Earn $10 for every bad guy and spend it at shops and hero bases.</div>
+  <div>Earn $10 for every bad guy and $100 for every crashed driver you take to hospital.</div>
   <table>
     <tr><td>Mouse / arrows</td><td>Look</td></tr>
     <tr><td>W A S D</td><td>Walk and run (Shift sprints)</td></tr>
@@ -111,7 +111,7 @@
     <tr><td>Z</td><td>Backflip into a kick</td></tr>
     <tr><td>V or right click</td><td>Web a bad guy, or zip to a wall</td></tr>
     <tr><td>Swing into them</td><td>Flying kick</td></tr>
-    <tr><td>B</td><td>Buy the item in a shop (gold dots on the map)</td></tr>
+    <tr><td>B</td><td>Buy the item in a shop (green and yellow dots)</td></tr>
     <tr><td>T / H</td><td>Switch weapon / hero</td></tr>
     <tr><td>J</td><td>Fly (Volt Pilot with jets)</td></tr>
     <tr><td>F / N</td><td>Drive a car / switch between hero and human</td></tr>
@@ -246,7 +246,12 @@ try { const d = JSON.parse(localStorage.getItem(SAVE));
 if(!owned[weapon]) weapon = WEAPONS.find(w => owned[w]) || null;
 if(!HEROES.includes(skin) || !owned[skin]) skin = '';
 function save(){ try { localStorage.setItem(SAVE, JSON.stringify({money, owned, weapon, skin})); } catch {} }
-const maxHp = () => owned.heart ? 150 : 100;
+const has = id => !plain && !!owned[id];          // bought powers only work in your hero suit
+const suit = () => plain ? '' : skin;
+const inHand = () => plain ? null : weapon;
+const gearOn = k => !plain && gear[k];
+const maxHp = () => has('heart') ? 150 : 100;
+const noPowers = () => plain && powered && (say('Turn into your hero first (N)', 1), true);
 let payTimer = 0, payTo = 0;
 function earn(n){
   money += n; save(); payTimer = 1.2;
@@ -447,10 +452,12 @@ function fillBlock(cx, cz){
   return [[-1,-1],[1,-1],[-1,1],[1,1]].flatMap(([x,z]) => addBuilding(cx+x*OFF, cz+z*OFF, HALF, HALF, height()));
 }
 const blockSeed = (i,j) => ((((i+100)*73856093) ^ ((j+100)*19349663)) >>> 0) % 2147483646 + 1;
-const special = (i,j) => (i===1 && j===-2) || (i===-2 && j===1) || SHOP.some(it => it.cell[0]===i && it.cell[1]===j);
+const HI = 1, HJ = -1, HX = HI*SPACING, HZ = HJ*SPACING;        // the hospital's block
+const special = (i,j) => (i===HI && j===HJ) || (i===1 && j===-2) || (i===-2 && j===1) || SHOP.some(it => it.cell[0]===i && it.cell[1]===j);
 for(let i=-N;i<=N;i++) for(let j=-N;j<=N;j++){
   if(i===1 && j===-2) addLairTower(i*SPACING, j*SPACING, 30, 30, 160);
   else if(i===-2 && j===1) addLairTower(i*SPACING, j*SPACING, 30, 30, 150, true);
+  else if(i===HI && j===HJ) addLairTower(HX, HZ, 30, 30, 70, false, 0xe84a4a);
   else if(SHOP.some(it => it.cell[0]===i && it.cell[1]===j)){
     const it = SHOP.find(it => it.cell[0]===i && it.cell[1]===j);
     addLairTower(i*SPACING, j*SPACING, 28, 28, 34 + rnd()*30, false, it.color);
@@ -522,17 +529,19 @@ function startRaid(){
   say(boss ? `RAID ${n}/${RAIDS} — BOSS!` : `RAID ${n}/${RAIDS}`, 1.8);
 }
 function updateRaid(dt){
+  // only people in hero suits start (or keep) a raid going
+  const fighters = [...(plain ? [] : [P]), ...[...net.peers.values()].filter(q => !q.plain).map(q => q.p)];
   if(!raid.active){
-    if(raid.cleared < RAIDS && heroes().some(p => overBase(p) && p.y < ROOM && p.z < BZ+12)){
+    if(raid.cleared < RAIDS && fighters.some(p => overBase(p) && p.y < ROOM && p.z < BZ+12)){
       clearEnemies(); raid.active = true; raid.fighting = false; raid.pause = 2;
       wall = tether = zip = null;
       say(`Rust Crew HQ — raid ${raid.cleared+1} is coming (walk out any time)`, 2);
     }
     return;
   }
-  if(!heroes().some(p => overBase(p) && p.y < ROOM)){             // walked out: keep the raids already beaten
+  if(!fighters.some(p => overBase(p) && p.y < ROOM)){             // walked out or changed: keep the raids already beaten
     clearEnemies(); raid.active = raid.fighting = false; waveT = 12;
-    say(`You left the base. Raid ${raid.cleared+1} will be waiting`, 2.5);
+    say(plain && overBase(P) ? 'They think you are just a normal person' : `You left the base. Raid ${raid.cleared+1} will be waiting`, 2.5);
     return;
   }
   if(raid.fighting){
@@ -662,19 +671,27 @@ for(let k=0;k<900;k++){
   cars.push({line:line*SPACING + dir*2.8, alongX, dir, s:(rnd()*2-1)*LIMIT, v:9+rnd()*9});
 }
 const carBody = new THREE.InstancedMesh(new THREE.BoxGeometry(2.1,0.8,4.4).translate(0,0.75,0), std(0xffffff,{metalness:0.4,roughness:0.35}), cars.length);
-const carTop = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8,0.65,2.2).translate(0,1.45,0), std(0x1b2436,{metalness:0.7,roughness:0.2}), cars.length);
+const carTop = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8,0.65,2.2).translate(0,1.45,0), std(0x9fd0ff,{metalness:0.4,roughness:0.15,transparent:true,opacity:0.3,depthWrite:false}), cars.length);
+const carHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.24,10,8).translate(-0.4,1.5,-0.3), std(0xd09a72,{emissive:0xd09a72,emissiveIntensity:0.25}), cars.length);
+const carShirt = new THREE.InstancedMesh(new THREE.BoxGeometry(0.6,0.45,0.35).translate(-0.4,1.12,-0.3), std(0xe8e4da,{emissive:0xe8e4da,emissiveIntensity:0.2}), cars.length);
+const roofs = new THREE.InstancedMesh(new THREE.BoxGeometry(1.84,0.1,1.9).translate(0,1.82,0), std(0x2a3348,{metalness:0.5,roughness:0.3}), cars.length);
 const carLight = new THREE.InstancedMesh(new THREE.BoxGeometry(1.7,0.18,0.1).translate(0,0.8,-2.23), std(0x222222,{emissive:0xfff0c0, emissiveIntensity:3}), cars.length);
 cars.forEach((c,i) => carBody.setColorAt(i, new THREE.Color([0xd8493f,0xf0c230,0x3d7fd9,0xe8e8ee,0x2a9d78][i%5])));
 const wheel = new THREE.CylinderGeometry(0.42,0.42,0.3,12).rotateZ(Math.PI/2);
 const carWheels = new THREE.InstancedMesh(mergeGeometries([[-1,-1.4],[1,-1.4],[-1,1.4],[1,1.4]].map(([x,z]) => wheel.clone().translate(x,0.42,z))), std(0x14151a,{roughness:0.9}), cars.length);
 const carTail = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8,0.16,0.1).translate(0,0.85,2.23), std(0x330000,{emissive:0xff2a1a, emissiveIntensity:2}), cars.length);
-for(const m of [carBody,carTop,carLight,carWheels,carTail]){ m.frustumCulled = false; m.castShadow = m!==carLight; scene.add(m); }
+const carParts = [carBody,carHead,carShirt,carTop,roofs,carLight,carWheels,carTail];
+for(const m of carParts){ m.frustumCulled = false; m.castShadow = m===carBody || m===carWheels; scene.add(m); }
 let car = null, ride = null;          // ride = your car's model (parked or moving); car = you are driving it
 const carColors = [0xd8493f,0xf0c230,0x3d7fd9,0xe8e8ee,0x2a9d78];
 const paints = carColors.map(c => std(c,{metalness:0.4,roughness:0.35}));
 function carModel(colour){
   const g = new THREE.Group();
-  for(const [im, m] of [[carBody, paints[colour] || paints[0]], [carTop], [carLight], [carWheels], [carTail]]) mesh(im.geometry, m || im.material, 0,0,0, g, true);
+  g.userData.driver = [];
+  for(const [im, m] of [[carBody, paints[colour] || paints[0]], [carTop], [roofs], [carLight], [carWheels], [carTail], [carHead], [carShirt]]){
+    const o = mesh(im.geometry, m || im.material, 0,0,0, g, im !== carTop);
+    if(im === carHead || im === carShirt) g.userData.driver.push(o);
+  }
   scene.add(g); return g;
 }
 const carSpot = c => ({x: c.alongX ? c.s : c.line, z: c.alongX ? c.line : c.s});
@@ -765,10 +782,11 @@ function updateBooms(dt){
 }
 function toggleDisguise(){
   if(!playing || car) return;
-  if(!powered) return say(`Save ${NEED-savedCount()} more to get your hero suit (green dots)`, 2);
+  if(!powered) return say(`Save ${NEED-savedCount()} more to get your hero suit (white dots)`, 2);
   if(!plain && (wall || tether || zip || flying || !grounded)) return say('Stand on the ground to change', 1.5);
   plain = !plain;
-  say(plain ? 'Everyday clothes — no webs or climbing' : 'Suited up!', 1.8);
+  hp = Math.min(hp, maxHp());
+  say(plain ? 'Just a normal person — all powers off' : 'Suited up! Powers back', 1.8);
 }
 function moveCars(dt){
   cars.forEach((c,i) => {
@@ -779,9 +797,9 @@ function moveCars(dt){
     dummy.position.set(c.alongX?c.s:c.line, 0, c.alongX?c.line:c.s);
     dummy.rotation.set(0, c.alongX ? -c.dir*Math.PI/2 : (c.dir>0?Math.PI:0), 0);
     dummy.scale.setScalar(c.taken ? 0 : 1); dummy.updateMatrix(); dummy.scale.setScalar(1);
-    for(const m of [carBody,carTop,carLight,carWheels,carTail]) m.setMatrixAt(i, dummy.matrix);
+    for(const m of carParts) m.setMatrixAt(i, dummy.matrix);
   });
-  for(const m of [carBody,carTop,carLight,carWheels,carTail]) m.instanceMatrix.needsUpdate = true;
+  for(const m of carParts) m.instanceMatrix.needsUpdate = true;
 }
 
 // Ray against every building (slab test). Returns {t, point, b} or null.
@@ -931,6 +949,24 @@ function label(text, color){
   sp.scale.set(5.4, 1, 1); return sp;
 }
 const glowMat = (c, i=1.4) => std(c,{emissive:c, emissiveIntensity:i});
+// a tall light over every store: yellow where you get a hero suit, green for the rest
+for(const it of SHOP){
+  if(it.id === 'flight') continue;                  // same building as the Volt hangar
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2,1.2,250,16,1,true),
+    new THREE.MeshBasicMaterial({color:it.hero ? 0xffe21f : 0x2dff5a, transparent:true, opacity:0.3, fog:false, depthWrite:false, side:THREE.DoubleSide}));
+  beam.position.set(it.cell[0]*SPACING, ROOM+126, it.cell[1]*SPACING); scene.add(beam);
+}
+{ // the hospital: white walls, blue windows, a red cross on every side
+  const white = std(0xf1f3f6,{emissive:0xf1f3f6, emissiveIntensity:0.18}), glass = std(0x5aa8e0,{emissive:0x5aa8e0, emissiveIntensity:0.45}), red = glowMat(0xe02b2b, 1);
+  box(30.8, 60, 30.8, white, HX, ROOM+30, HZ);
+  for(let y=ROOM+6;y<ROOM+34;y+=8) box(31, 2.4, 31, glass, HX, y, HZ, scene, false);
+  for(const [dx,dz] of [[0,1],[0,-1],[1,0],[-1,0]]){
+    const x = HX+dx*15.6, z = HZ+dz*15.6, a = dz ? 1 : 0;
+    box(a ? 12 : 0.5, 3.6, a ? 0.5 : 12, red, x, ROOM+48, z, scene, false);
+    box(a ? 3.6 : 0.5, 12, a ? 0.5 : 3.6, red, x, ROOM+48, z, scene, false);
+  }
+  const sign = label('HOSPITAL', '#ff6b6b'); sign.position.set(HX, 9.3, HZ+16.5); sign.scale.set(14, 2.6, 1); scene.add(sign);
+}
 function model(kind){
   const g = new THREE.Group();
   const add = (geo,m,x=0,y=0,z=0) => mesh(geo, m, x,y,z, g, false);
@@ -1099,9 +1135,9 @@ function updateShop(dt){
   btn.style.display = it && !owned[it.id] ? 'block' : 'none';
   if(it && !owned[it.id]) btn.textContent = money >= it.price ? `B · BUY ${it.name} $${it.price}` : `${it.name} $${it.price} (need $${it.price-money} more)`;
   payTimer -= dt; if(payTimer <= 0) $('pay').style.opacity = 0;
-  drone.visible = !!owned.robot; zapT -= dt; droneT -= dt;
+  drone.visible = has('robot'); zapT -= dt; droneT -= dt;
   drone.position.set(viewP.x + Math.sin(clock*2)*1.6, viewP.y + 1.8, viewP.z + Math.cos(clock*2)*1.6);
-  if(owned.robot && droneT <= 0 && net.mode !== 'versus'){
+  if(has('robot') && droneT <= 0 && net.mode !== 'versus'){
     const e = nearestSeen(14);
     if(e){ droneT = 2; zapT = 0.15; stretch(zap, drone.position, e.p); hitEnemy(e, 1, 4); }
   }
@@ -1121,7 +1157,7 @@ const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.05, 8, 48).rotateX(Math
 ring.visible = false; scene.add(ring);
 let podCd = 0, ringT = 0;
 function stunPods(){
-  if(!playing || !gear.pods || podCd > 0) return;
+  if(!playing || !gearOn('pods') || podCd > 0) return;
   podCd = 6; ringT = 0.4; ring.position.copy(P);
   for(const e of enemies) if(!e.ko && e.p.distanceTo(P) < 14){ stunEnemy(e, 4); burst(e.p); }
   say('STUN BLAST!', 0.8);
@@ -1136,7 +1172,7 @@ function updateGear(dt){
       say(`${g.name}: ${g.info}`, 3);
     }
   }
-  worn.forEach(c => c.visible = gear.gloves); backStaff.visible = gear.staff;
+  worn.forEach(c => c.visible = !!gearOn('gloves')); backStaff.visible = !!gearOn('staff');
 }
 
 // ---------- state ----------
@@ -1154,7 +1190,7 @@ let flip = null, flipCd = 0, msgTimer = 0, spaceHeld = 0, spaceUsed = false;
 function say(text, sec=2){ $('msg').textContent = text; $('msg').style.opacity = 1; msgTimer = sec; }
 
 function reset(){
-  releaseCar(); plain = true; powered = false; resetPeople();
+  releaseCar(); plain = true; powered = false; resetPeople(); clearWrecks();
   P.set(SPACING/2, H, SPACING/2); prevP.copy(P); viewP.copy(P); V.set(0,0,0);
   yaw = 0; pitch = 0.08; grounded = true;
   wall = tether = zip = attack = flip = null; got = 0; time = 0; flying = false; hp = maxHp(); knocked = 0; wave = 0; waveT = 2;
@@ -1165,26 +1201,38 @@ function reset(){
 // ---------- people to save ----------
 const NEED = 3;
 let powered = false;                   // you earn your hero suit by saving people
-const people = [[23,62,1],[66,23,1],[-23,-44,2]].map(([x,z,guards], i) => {
-  const f = figure({suit:[0xe0a13a,0x4fae72,0xc86bb0][i], trim:0x3a3a46, legs:0x2b3550, eye:0x222222});
-  dress(f, 'plain'); f.root.position.set(x, H, z);
-  const sign = label('HELP!', '#6dff8f'); sign.position.y = 2.1; f.root.add(sign);
-  const beam = mesh(new THREE.CylinderGeometry(0.35,0.35,60,8,1,true), new THREE.MeshBasicMaterial({color:0x3dff6a, transparent:true, opacity:0.3, depthWrite:false}), x, 33, z, scene, false);
+const people = [[23,62,1],[66,23,1],[-23,-44,2], [161,40,1],[-115,-70,2],[30,207,1],[-207,115,2],[253,-161,1],
+  [-69,-253,2],[115,299,1],[-299,-23,2],[345,150,1],[-161,322,2]].map(([x,z,guards], i) => {
+  const f = figure({suit:[0xe0a13a,0x4fae72,0xc86bb0][i%3], trim:0x3a3a46, legs:0x2b3550, eye:0x222222});
+  dress(f, 'plain'); slim(f.root); f.root.traverse(o => o.castShadow = false); f.root.position.set(x, H, z);
+  const sign = label('HELP!', '#ffffff'); sign.position.y = 2.1; f.root.add(sign);
+  const beam = mesh(new THREE.CylinderGeometry(0.35,0.35,60,8,1,true), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0.35, depthWrite:false}), x, 33, z, scene, false);
   return {f, sign, beam, x, z, guards, saved:false, spawned:false, t:0};
 });
 const savedCount = () => people.filter(p => p.saved).length;
+let carriedPerson = null;              // the street person on your shoulders
 function resetPeople(){
-  for(const p of people){ p.saved = p.spawned = false; p.t = 0; p.f.root.visible = p.sign.visible = p.beam.visible = true; }
+  carriedPerson = null;
+  for(const p of people){
+    const r = p.f.root; scene.add(r); r.position.set(p.x, H, p.z); r.rotation.set(0,0,0); r.scale.setScalar(1);
+    p.saved = p.spawned = false; p.t = 0; r.visible = p.sign.visible = p.beam.visible = true;
+  }
+}
+function pickUp(f){
+  carried = f; hero.root.add(f.root); f.root.visible = true;
+  f.root.position.set(0, 0.95, 0.12); f.root.rotation.set(0, 0, Math.PI/2); f.root.scale.setScalar(0.85);
 }
 function save1(p){
   p.saved = true; p.t = 2; p.sign.visible = p.beam.visible = false; burst(p.f.root.position);
   const n = savedCount();
+  if(powered) return say(`You saved them! ${n} people safe`, 2);
   if(n < NEED) return say(`You saved them! ${n}/${NEED}`, 2);
   powered = true; plain = false; waveT = 10; burst(P);
   say('YOU ARE A HERO NOW! Webs and climbing unlocked', 4);
 }
 function updatePeople(dt){
   for(const p of people){
+    if(p === carriedPerson) continue;
     if(p.saved){ p.t -= dt; if(p.t <= 0) p.f.root.visible = false; continue; }
     const d = Math.hypot(p.x-P.x, p.z-P.z);
     if(!net.on && !p.spawned && d < 30){           // bad guys are holding them
@@ -1194,15 +1242,94 @@ function updatePeople(dt){
         e.guard = p; e.dmg = 5; e.cool = 2; e.swingCool = 1e9;
       }
     }
+    p.f.root.visible = d < 150; if(d >= 150) continue;
     const up = Math.sin(clock*7)*0.35;             // waving for help
     pose(p.f, [2.7+up,-0.5,0.4,0.2,0,-0.1], [2.7-up,0.5,0.4,-0.2,0,-0.1], 0, 1);
     turnToward(p.f.root, Math.atan2(p.x-P.x, p.z-P.z), damp(6, dt));
     if(d < 3 && P.y < 3){
       if(car) say('Press F to get out and help them', 0.5);
       else if(enemies.some(e => e.guard === p && !e.ko)) say('Knock out the bad guys first (Q punch, C kick)', 0.5);
-      else save1(p);
+      else if(carried) say('Take the person you are carrying to the hospital first', 0.5);
+      else { carriedPerson = p; p.sign.visible = p.beam.visible = false; pickUp(p.f); say('Got them! Take them to the HOSPITAL (red cross on the map)', 3.5); }
     }
   }
+}
+
+// ---------- traffic crashes: take the driver to hospital ----------
+const PAY_RESCUE = 100;
+const wrecks = [];
+let carried = null, crashT = 12;
+function dropWreck(w){
+  for(const m of w.cars) scene.remove(m);
+  scene.remove(w.beam);
+  wrecks.splice(wrecks.indexOf(w), 1);
+}
+function clearWrecks(){
+  while(wrecks.length){ scene.remove(wrecks[0].f.root); dropWreck(wrecks[0]); }
+  if(carried){ hero.root.remove(carried.root); carried = null; }
+  crashT = 12;
+}
+function trafficCrash(){
+  const near = cars.filter(c => { const a = carSpot(c), d = Math.hypot(a.x-P.x, a.z-P.z); return !c.taken && d > 25 && d < 140 && Math.abs(a.x) < LIMIT-10 && Math.abs(a.z) < LIMIT-10; });
+  if(!near.length) return;
+  const c = near[(Math.random()*near.length)|0], at = carSpot(c), along = c.alongX;
+  c.s += LIMIT; if(c.s > LIMIT) c.s -= 2*LIMIT;
+  const models = [-1.7, 1.7].map(k => {
+    const m = carModel((Math.random()*5)|0);
+    m.position.set(at.x + (along ? k : k*0.4), 0, at.z + (along ? k*0.4 : k));
+    m.rotation.y = (along ? Math.PI/2 : 0) + k*0.35; m.rotation.z = k*0.06;
+    for(const o of m.userData.driver) o.visible = false;
+    return m;
+  });
+  const f = figure({suit:[0xd9664a,0x5a7fd0,0x8a5fb0][(Math.random()*3)|0], trim:0x3a3a46, legs:0x2b3550, eye:0x222222});
+  dress(f, 'plain');
+  // the driver lies on the road side of the wreck
+  const line = Math.round(c.line/SPACING - 0.5)*SPACING + SPACING/2, side = c.line > line ? -1 : 1;
+  const x = at.x + (along ? 0 : side*3), z = at.z + (along ? side*3 : 0);
+  f.root.position.set(x, 0.3, z); f.root.rotation.set(-Math.PI/2, 0, Math.random()*6.28, 'YXZ');
+  const beam = mesh(new THREE.CylinderGeometry(0.6,0.6,90,10,1,true), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0.45, depthWrite:false}), x, 46, z, scene, false);
+  wrecks.push({f, cars:models, beam, x, z, smoke:0});
+  explode(new V3(at.x, 1.2, at.z));
+  say('CAR CRASH! Go help the driver (white dot)', 3);
+}
+function updateWrecks(dt){
+  if(!playing) return;
+  crashT -= dt;
+  if(crashT <= 0){ crashT = 25 + Math.random()*20; if(wrecks.length < 2) trafficCrash(); }
+  for(const w of [...wrecks]){
+    w.smoke -= dt;
+    if(w.smoke <= 0){ w.smoke = 0.9; burst(new V3(w.cars[0].position.x, 0.8, w.cars[0].position.z)); }
+    if(carried || P.y > 3 || Math.hypot(w.x-P.x, w.z-P.z) > 4) continue;
+    if(car){ say('Press F to get out and pick them up', 0.5); continue; }
+    pickUp(w.f); dropWreck(w);
+    say('Got them! Take them to the HOSPITAL (walk or drive)', 3.5);
+  }
+  if(carried && P.y < 6 && Math.abs(P.x-HX) < 22 && Math.abs(P.z-HZ) < 22){
+    hero.root.remove(carried.root); carried = null; burst(P);
+    if(carriedPerson){ const p = carriedPerson; carriedPerson = null; p.f.root.visible = false; save1(p); p.t = 0; }
+    else { earn(PAY_RESCUE); say(`You saved a life! +$${PAY_RESCUE}`, 3); }
+  }
+}
+
+// ---------- the Rust Crew off duty ----------
+const locals = Array.from({length:6}, (_, i) => {
+  const f = figure({suit:[0x4f7fbf,0x6fae5a,0xd9a441,0xa862b8,0xc75b5b,0x4aa7a0][i], trim:0x3a3a46, legs:0x2b3550, eye:0x222222});
+  dress(f, 'plain'); slim(f.root); f.root.traverse(o => o.castShadow = false); f.root.visible = false;
+  return {f, phase:i, a:i*1.047, r:4 + (i%3)*2.5, dir:i%2 ? 1 : -1};
+});
+let calm = false;                      // true while you are a normal person inside the base
+function updateLocals(dt){
+  const near = plain && Math.hypot(BX-P.x, BZ-P.z) < 90;
+  for(const n of locals){
+    n.f.root.visible = near; if(!near) continue;
+    n.a += n.dir*dt*1.6/n.r; n.phase += dt*2.2;
+    n.f.root.position.set(BX + Math.cos(n.a)*n.r, H, BZ + Math.sin(n.a)*n.r);
+    turnToward(n.f.root, Math.atan2(Math.sin(n.a)*n.dir, -Math.cos(n.a)*n.dir), damp(10, dt));
+    runPose(n.f, n.phase, 0.35, damp(14, dt));
+  }
+  const inside = plain && overBase(P) && P.y < ROOM;
+  if(inside && !calm) say('"Oh, hi there!" — they think you are just a normal person', 3);
+  calm = inside;
 }
 
 // ---------- bad guys ----------
@@ -1404,7 +1531,7 @@ function updateEnemies(dt){
       else pose(f, [0.6,-0.15,1.7,0.15,-0.08,-0.2], [0.8,0.15,1.6,-0.15,0.08,-0.2], 0, k);
     }
   }
-  if(!enemies.length && !raid.active && net.mode !== 'versus' && (powered || net.on)){
+  if(!enemies.length && !raid.active && net.mode !== 'versus' && ((powered && !plain) || net.on)){
     if(waveT <= 0) waveT = 4;
     waveT -= dt;
     if(waveT <= 0) startWave();
@@ -1484,6 +1611,7 @@ function webShot(){
   zip = {a:hit.point, t:0};
 }
 function punch(){
+  if(playing && noPowers()) return;
   if(!playing || car || cooldown > 0 || wall || stunT > 0) return;
   if(flip) return;
   const target = nearestSeen(6);
@@ -1501,6 +1629,7 @@ function nearestFoe(range){
   return best;
 }
 function dodge(){
+  if(playing && noPowers()) return;
   if(!playing || car || dodgeCd > 0 || !grounded || wall) return;
   const ix = (keys.KeyD?1:0)-(keys.KeyA?1:0), iz = (keys.KeyW?1:0)-(keys.KeyS?1:0);
   dodgeDir.set(-Math.sin(yaw)*iz + Math.cos(yaw)*ix, 0, -Math.cos(yaw)*iz - Math.sin(yaw)*ix);
@@ -1525,6 +1654,7 @@ function leap(){
   V.set(wall.nx*18, 17, wall.nz*18); wall = null; spaceUsed = true;
 }
 function kick(){
+  if(playing && noPowers()) return;
   if(!playing || car || cooldown > 0 || wall || flip || stunT > 0) return;
   cooldown = 0.5; combo = 0;
   attack = {e:nearestSeen(7), t:0, done:false, n:1, kick:true};
@@ -1548,7 +1678,7 @@ function nearestSeen(range){
 }
 function jump(){
   if(car || wall || flying) return;                      // on a wall, Space is the web climb
-  else if(grounded){ V.y = skin==='comet' ? 28 : owned.jump ? 24 : 16; grounded = false; }
+  else if(grounded){ V.y = suit()==='comet' ? 28 : has('jump') ? 24 : 16; grounded = false; }
   else if(tether){ stopSwing(); V.y += 7; }
 }
 
@@ -1632,7 +1762,7 @@ addEventListener('mousemove', e => {
 });
 const menu = $('menu'), play = $('play');
 const lock = () => { if(TOUCH) return; try { renderer.domElement.requestPointerLock()?.catch?.(()=>{}); } catch {} };
-play.addEventListener('click', e => { e.stopPropagation(); play.blur(); menu.style.display = 'none'; playing = true; pingOwner(); lock(); if(!powered) say('Someone needs help! Walk to the green dot', 4); });
+play.addEventListener('click', e => { e.stopPropagation(); play.blur(); menu.style.display = 'none'; playing = true; pingOwner(); lock(); if(!powered) say('Someone needs help! Walk to the white dot', 4); });
 renderer.domElement.addEventListener('click', () => { if(playing && !document.pointerLockElement) lock(); });
 function pause(){
   if(!playing) return;
@@ -1671,7 +1801,7 @@ function step(dt){
   foe = nearestFoe(14);
   spaceHeld = keys.Space ? spaceHeld + dt : 0;
   if(spaceHeld > 0.15 && !spaceUsed && !wall && !zip && !flying) webToWall();
-  if(sinceHit > (owned.charm ? 2 : 4)) hp = Math.min(maxHp(), hp + (owned.charm ? 30 : 12)*dt);
+  if(sinceHit > (has('charm') ? 2 : 4)) hp = Math.min(maxHp(), hp + (has('charm') ? 30 : 12)*dt);
   if(inLair()){ hp = Math.min(maxHp(), hp + 45*dt); if(!wasInLair && grounded){ say(indoors() ? "Welcome home — walk up to the gear" : "WEB MASTER'S LAIR — health restoring", 2.5); wasInLair = true; } }
   else wasInLair = false;
   if(car) return drive(dt);
@@ -1717,7 +1847,7 @@ function step(dt){
     const d = attack.e.p.clone().sub(P);
     if(d.length() > 2) V.copy(d.normalize().multiplyScalar(26)); else V.multiplyScalar(0.5);
   } else if(grounded && !tether){
-    const sp = (sprint ? SPRINT : foe ? 11 : WALK) * (owned.speed ? 1.35 : 1) * (skin==='comet' ? 1.35 : 1) * (webbedT > 0 ? 0.45 : 1);
+    const sp = (sprint ? SPRINT : foe ? 11 : WALK) * (has('speed') ? 1.35 : 1) * (suit()==='comet' ? 1.35 : 1) * (webbedT > 0 ? 0.45 : 1);
     webbedT -= dt;
     const k = damp(foe ? 24 : wish.lengthSq()?11:16, dt);
     V.x += (wish.x*sp - V.x)*k; V.z += (wish.z*sp - V.z)*k;
@@ -1770,16 +1900,16 @@ function step(dt){
   if(attack){
     attack.t += dt;
     const e = attack.e;
-    const reach = (attack.kick ? 3.8 : 2.8) + (gear.staff ? 1.7 : 0) + (!attack.kick && WEAPONS.includes(weapon) && weapon!=='hammer' ? 1 : 0);
+    const reach = (attack.kick ? 3.8 : 2.8) + (gearOn('staff') ? 1.7 : 0) + (!attack.kick && WEAPONS.includes(inHand()) && inHand()!=='hammer' ? 1 : 0);
     if(!attack.done && e && e.p.distanceTo(P) < reach){
       attack.done = true;
       const dmg = attack.kick || attack.n===3 ? 2 : 1, push = attack.kick ? 30 : attack.n===3 ? 40 : 10;
-      const extra = (!attack.kick ? (weapon==='axe' ? 3 : weapon==='sword' ? 1 : 0) : 0) + (attack.kick && weapon==='hammer' ? 2 : 0) + (owned.gold ? 2 : 0) + (skin==='boulder' ? 3 : skin==='storm' ? 1 : 0);
-      if(skin==='storm'){ const o = enemies.find(o => o !== e && !o.ko && o.p.distanceTo(e.p) < 9); if(o){ burst(o.p); hitEnemy(o, 2, 8); } }
-      hitEnemy(e, dmg * (gear.gloves && !attack.kick ? 2 : 1) + extra, push * (gear.staff ? 1.6 : 1) * (attack.kick && weapon==='hammer' ? 1.6 : 1) * (!attack.kick && weapon==='axe' ? 1.5 : 1));
-      if(weapon==='scythe' && !attack.kick)
-        for(const o of enemies) if(o !== e && !o.ko && o.p.distanceTo(P) < 5){ burst(o.p); hitEnemy(o, 1 + (owned.gold?2:0), 14); }
-      if(owned.thunder && !attack.kick && attack.n===3)
+      const extra = (!attack.kick ? (inHand()==='axe' ? 3 : inHand()==='sword' ? 1 : 0) : 0) + (attack.kick && inHand()==='hammer' ? 2 : 0) + (has('gold') ? 2 : 0) + (suit()==='boulder' ? 3 : suit()==='storm' ? 1 : 0);
+      if(suit()==='storm'){ const o = enemies.find(o => o !== e && !o.ko && o.p.distanceTo(e.p) < 9); if(o){ burst(o.p); hitEnemy(o, 2, 8); } }
+      hitEnemy(e, dmg * (gearOn('gloves') && !attack.kick ? 2 : 1) + extra, push * (gearOn('staff') ? 1.6 : 1) * (attack.kick && inHand()==='hammer' ? 1.6 : 1) * (!attack.kick && inHand()==='axe' ? 1.5 : 1));
+      if(inHand()==='scythe' && !attack.kick)
+        for(const o of enemies) if(o !== e && !o.ko && o.p.distanceTo(P) < 5){ burst(o.p); hitEnemy(o, 1 + (has('gold')?2:0), 14); }
+      if(has('thunder') && !attack.kick && attack.n===3)
         for(const o of enemies) if(o !== e && !o.ko && o.p.distanceTo(P) < 7){ burst(o.p); hitEnemy(o, 1, 12); }
     }
     if(attack.t > (attack.kick ? 0.38 : 0.3)) attack = null;
@@ -1788,7 +1918,7 @@ function step(dt){
     flip.t += dt;
     if(!flip.done && flip.t > 0.34){
       for(const e of enemies)
-        if(!e.ko && e.p.distanceTo(P) < 3.8){ hitEnemy(e, 4 + (weapon==='hammer'?2:0) + (owned.gold?2:0), 45); flip.done = true; }
+        if(!e.ko && e.p.distanceTo(P) < 3.8){ hitEnemy(e, 4 + (inHand()==='hammer'?2:0) + (has('gold')?2:0), 45); flip.done = true; }
       if(flip.done) say('FLIP KICK!', 0.8);
     }
     if(flip.t > 0.66){ flip = null; V.x *= 0.3; V.z *= 0.3; }
@@ -1803,6 +1933,7 @@ function animate(dt){
   const f = hero, k = damp(16, dt);
   f.root.position.copy(viewP);
   f.root.visible = !car;
+  if(ride) for(const o of ride.model.userData.driver) o.visible = !!car;
   if(ride){ ride.model.position.set(car ? viewP.x : ride.x, 0, car ? viewP.z : ride.z); ride.model.rotation.y = ride.yaw; }
   if(car && Math.abs(car.v) > 2) yaw += Math.atan2(Math.sin(car.yaw-yaw), Math.cos(car.yaw-yaw)) * damp(6, dt);
   const flat = Math.hypot(V.x, V.z);
@@ -1890,8 +2021,10 @@ function radar(){
   };
   for(const b of beacons) if(b.visible) dot(b.position.x, b.position.z, '#5fffe0', 5);
   for(const e of enemies) if(!e.ko) dot(e.p.x, e.p.z, '#ff4a4a', 8);
-  for(const it of SHOP) if(!owned[it.id]) dot(it.cell[0]*SPACING, it.cell[1]*SPACING, '#ffd23f', 7);
-  for(const p of people) if(!p.saved) dot(p.x, p.z, '#3dff6a', 10);
+  for(const it of SHOP) if(!owned[it.id]) dot(it.cell[0]*SPACING, it.cell[1]*SPACING, it.hero ? '#ffd23f' : '#2dff5a', 7);
+  for(const p of people) if(!p.saved && p !== carriedPerson) dot(p.x, p.z, '#ffffff', 8);
+  for(const w of wrecks) dot(w.x, w.z, '#ffffff', 11);
+  dot(HX, HZ, '#ffffff', 13); dot(HX, HZ, '#e02b2b', 6);
   dot(LX, LZ, '#2f7bff', 12);
   dot(BX, BZ, '#ff00aa', 12);
   if(net.mode==='coop') for(const q of net.peers.values()) dot(q.p.x, q.p.z, '#c08cff', 8);
@@ -1910,10 +2043,10 @@ function hud(dt){
   $('cash').textContent = `$${money}`;
   const suitText = !powered ? `LOCKED: SAVE ${NEED-savedCount()} MORE` : plain ? 'BECOME HERO (N)' : 'BE HUMAN (N)';
   if($('suit').textContent !== suitText){ $('suit').textContent = suitText; $('suit').classList.toggle('locked', !powered); }
-  $('info').innerHTML = (powered ? '' : `<b style="color:#6dff8f">SAVE PEOPLE ${savedCount()}/${NEED} (green dots)</b><br>`) + `Wave <b>${wave}</b> · Bad guys left <b>${enemies.filter(e=>!e.ko).length}</b> · KOs ${knocked}<br>` +
+  $('info').innerHTML = (carried ? `<b style="color:#ff8a8a">TAKE THEM TO THE HOSPITAL ${Math.hypot(HX-P.x, HZ-P.z).toFixed(0)} m</b><br>` : powered ? `People saved ${savedCount()}/${people.length} (white dots)<br>` : `<b style="color:#fff">SAVE PEOPLE ${savedCount()}/${NEED} (white dots)</b><br>`) + `Wave <b>${wave}</b> · Bad guys left <b>${enemies.filter(e=>!e.ko).length}</b> · KOs ${knocked}<br>` +
     `Beacons ${got}/${beacons.length} · Time ${time.toFixed(0)}s<br>Height ${Math.max(0,P.y-H).toFixed(0)} m · Speed ${V.length().toFixed(0)}` +
     (wall ? ' · Climbing' : '') +
-    `<br>Lair ${Math.hypot(LX-P.x, LZ-P.z).toFixed(0)} m away (blue dot, light beam)<br>Villain base: ${raid.cleared}/${RAIDS} raids beaten (pink dot, red beam)<br>Gear ${Object.values(gear).filter(Boolean).length}/4<br>Shop items ${SHOP.filter(it=>owned[it.id]).length}/${SHOP.length} (gold dots)<br>Weapon: ${weapon ? weapon.toUpperCase() : 'fists'} · $${BOUNTY} per knockout` + netLine();
+    `<br>Lair ${Math.hypot(LX-P.x, LZ-P.z).toFixed(0)} m away (blue dot, light beam)<br>Villain base: ${raid.cleared}/${RAIDS} raids beaten (pink dot, red beam)<br>Gear ${Object.values(gear).filter(Boolean).length}/4<br>Shop items ${SHOP.filter(it=>owned[it.id]).length}/${SHOP.length} (green and yellow dots)<br>Weapon: ${weapon ? weapon.toUpperCase() : 'fists'} · $${BOUNTY} per knockout` + netLine();
   const cross = $('cross'), foe = !!aimedEnemy();
   cross.classList.toggle('foe', foe);
   cross.classList.toggle('ok', !foe && !!findAnchor(true));
@@ -1932,7 +2065,7 @@ function frame(dt, draw=true){
     if(net.mode !== 'versus' && !net.guest) updateRaid(dt);
     if(net.guest) guestEnemies(dt); else updateEnemies(dt);
     if(net.on) updateNet(dt);
-    updateSparks(dt); updateBooms(dt); moveCars(dt); updatePeople(dt);
+    updateSparks(dt); updateBooms(dt); moveCars(dt); updatePeople(dt); updateWrecks(dt); updateLocals(dt);
   }
   // blend between physics steps so motion stays even on any screen
   viewP.lerpVectors(prevP, P, acc/STEP);
@@ -1970,7 +2103,7 @@ function respawn(){
 function takeHit(dmg, kx, kz){
   if(zip || flip || dodgeT > 0) return false;
   if(car){ dmg *= 0.3; kx = kz = 0; }          // the car protects you
-  hp -= dmg * (owned.shield ? 0.7 : 1) * (owned.gold ? 0.5 : 1) * (skin==='boulder' ? 0.5 : skin==='volt' ? 0.75 : 1); sinceHit = 0; hurt = 0.5; wall = null; V.x += kx; V.z += kz;
+  hp -= dmg * (has('shield') ? 0.7 : 1) * (has('gold') ? 0.5 : 1) * (suit()==='boulder' ? 0.5 : suit()==='volt' ? 0.75 : 1); sinceHit = 0; hurt = 0.5; wall = null; V.x += kx; V.z += kz;
   return hp <= 0;
 }
 function sendHit(to, dmg, push, sec){
@@ -2278,7 +2411,7 @@ $('suit').addEventListener('mousedown', e => e.stopPropagation());
 $('suit').addEventListener('click', e => { e.stopPropagation(); e.currentTarget.blur(); if(!TOUCH) toggleDisguise(); });
 
 // for testing from the console
-window.game = {people, powered:() => powered, setPowered:v => { powered = v; plain = !v; }, car:() => car, plain:() => plain, cars, hp:() => hp, webbed:() => webbedT, setWave:v => { wave = v; }, skin:() => skin, flying:() => flying, weapon:() => weapon, swapWeapon, SHOP, owned, buy, money:() => money, setMoney:v => { money = v; },net, P, V, kick, flipKick, flipping:() => !!flip, raid, raidStats, gear, stunPods, keys, enemies, buildings, frame, startSwing, stopSwing, webShot, punch, jump, reset, startWave,
+window.game = {locals, base:{x:BX, z:BZ}, punch, raid, wrecks, trafficCrash, carried:() => carried, hospital:{x:HX, z:HZ}, people, powered:() => powered, setPowered:v => { powered = v; plain = !v; }, car:() => car, plain:() => plain, cars, hp:() => hp, webbed:() => webbedT, setWave:v => { wave = v; }, skin:() => skin, flying:() => flying, weapon:() => weapon, swapWeapon, SHOP, owned, buy, money:() => money, setMoney:v => { money = v; },net, P, V, kick, flipKick, flipping:() => !!flip, raid, raidStats, gear, stunPods, keys, enemies, buildings, frame, startSwing, stopSwing, webShot, punch, jump, reset, startWave,
   state:() => ({grounded, wall:!!wall, tether:!!tether, zip:!!zip, hp, knocked, wave, playing}),
   look:(y,p) => { yaw = y; pitch = p; }};
 </script>

@@ -241,12 +241,28 @@ let skin = '', flying = false;          // '' means your own Web Master suit
 const WEAPONS = ['sword','scythe','axe','hammer'];   // you hold one of these at a time
 let weapon = null;
 let money = 0; const owned = {};
-try { const d = JSON.parse(localStorage.getItem(SAVE));
-  money = Math.max(0, Math.floor(d.money) || 0); for(const it of SHOP) owned[it.id] = !!d.owned?.[it.id]; weapon = d.weapon; skin = d.skin || '';
-} catch {}
-if(!owned[weapon]) weapon = WEAPONS.find(w => owned[w]) || null;
-if(!HEROES.includes(skin) || !owned[skin]) skin = '';
-function save(){ try { localStorage.setItem(SAVE, JSON.stringify({money, owned, weapon, skin})); } catch {} }
+// each username keeps its own money and gear on this phone or computer
+let saveKey = SAVE;
+function loadSave(key){
+  saveKey = key; money = 0; weapon = null; skin = '';
+  for(const it of SHOP) owned[it.id] = false;
+  try { const d = JSON.parse(localStorage.getItem(key));
+    money = Math.max(0, Math.floor(d.money) || 0); for(const it of SHOP) owned[it.id] = !!d.owned?.[it.id]; weapon = d.weapon; skin = d.skin || '';
+  } catch {}
+  if(!owned[weapon]) weapon = WEAPONS.find(w => owned[w]) || null;
+  if(!HEROES.includes(skin) || !owned[skin]) skin = '';
+}
+function useProfile(name){
+  const key = name.length < 2 ? SAVE : `${SAVE}:${name.toLowerCase().replace(/ /g,'')}`;
+  if(key === saveKey) return;
+  try {          // money earned before there were usernames goes to the first name used
+    const old = localStorage.getItem(SAVE);
+    if(key !== SAVE && old && !localStorage.getItem(key)){ localStorage.setItem(key, old); localStorage.removeItem(SAVE); }
+  } catch {}
+  loadSave(key);
+}
+loadSave(SAVE);
+function save(){ try { localStorage.setItem(saveKey, JSON.stringify({money, owned, weapon, skin})); } catch {} }
 const has = id => !plain && !!owned[id];          // bought powers only work in your hero suit
 const suit = () => plain ? '' : skin;
 const inHand = () => plain ? null : weapon;
@@ -1764,7 +1780,11 @@ addEventListener('mousemove', e => {
 });
 const menu = $('menu'), play = $('play');
 const lock = () => { if(TOUCH) return; try { renderer.domElement.requestPointerLock()?.catch?.(()=>{}); } catch {} };
-play.addEventListener('click', e => { e.stopPropagation(); play.blur(); menu.style.display = 'none'; playing = true; pingOwner(); lock(); if(!powered) say('Someone needs help! Walk to the white dot', 4); });
+play.addEventListener('click', e => { e.stopPropagation(); play.blur(); menu.style.display = 'none';
+  const who = cleanName($('name').value);
+  if(who.length >= 2){ try { localStorage.setItem('webmaster-name', who); } catch {} }
+  if(!net.on) useProfile(who);
+  playing = true; pingOwner(); lock(); if(!powered) say('Someone needs help! Walk to the white dot', 4); });
 renderer.domElement.addEventListener('click', () => { if(playing && !document.pointerLockElement) lock(); });
 function pause(){
   if(!playing) return;
@@ -2137,6 +2157,7 @@ function myName(){
   $('name').value = name;
   if(name.length < 2){ status('Type a username first (at least 2 letters or numbers).'); $('name').focus(); return null; }
   try { localStorage.setItem('webmaster-name', name); } catch {}
+  useProfile(name);
   return name;
 }
 function tagPeer(q){
@@ -2402,6 +2423,8 @@ $('copy').addEventListener('click', () => {
   navigator.clipboard?.writeText($('link').value).then(() => status('Link copied. Send it to your friends.'), () => {});
 });
 try { $('name').value = cleanName(localStorage.getItem('webmaster-name') || ''); } catch {}
+useProfile($('name').value);
+if($('name').value) status(`Welcome back, ${$('name').value}! You have $${money} saved.`);
 const room = new URLSearchParams(location.search).get('room');
 if(room && /^webmaster-[a-z0-9]{9}$/.test(room)) join(room);
 

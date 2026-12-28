@@ -799,7 +799,7 @@ function updateBooms(dt){
 }
 function toggleDisguise(){
   if(!playing || car) return;
-  if(!powered) return say(`Save ${NEED-savedCount()} more to get your hero suit (white dots)`, 2);
+  if(!powered) return say(`Save ${NEED-savedCount()} more to get your hero suit (orange dots)`, 2);
   if(!plain && (wall || tether || zip || flying || !grounded)) return say('Stand on the ground to change', 1.5);
   plain = !plain;
   if(!plain && skin){ skin = ''; save(); }
@@ -983,6 +983,38 @@ for(const it of SHOP){
     box(a ? 12 : 0.5, 3.6, a ? 0.5 : 12, red, x, ROOM+48, z, scene, false);
     box(a ? 3.6 : 0.5, 12, a ? 0.5 : 3.6, red, x, ROOM+48, z, scene, false);
   }
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(2,2,220,16,1,true),
+    new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0.45, fog:false, depthWrite:false, side:THREE.DoubleSide}));
+  beam.position.set(HX, 180, HZ); scene.add(beam);
+  // inside: bright walls and floor, beds with drip stands and heart monitors, a front desk
+  const wall = std(0xdfe7ee,{emissive:0xdfe7ee, emissiveIntensity:0.22}), floor = std(0xbfd6d0,{roughness:0.5});
+  const sheet = std(0xffffff,{emissive:0xffffff, emissiveIntensity:0.15}), blanket = std(0x4a90d9), steel = std(0x9aa4b2,{metalness:0.8, roughness:0.3});
+  const screen = glowMat(0x25ff7a, 1.6), dark = std(0x12161f), curtain = std(0x8fd0c8,{emissive:0x8fd0c8, emissiveIntensity:0.15});
+  const put = (w,h,d,m,x,y,z) => box(w,h,d,m, HX+x, y, HZ+z, scene, false);
+  put(28, 0.1, 28, floor, 0, 0.1, 0);
+  put(27.9, ROOM-0.3, 0.1, wall, 0, ROOM/2, -13.9);
+  for(const k of [-1,1]) put(0.1, ROOM-0.3, 27.9, wall, k*13.9, ROOM/2, 0);
+  for(const k of [-1,1]) for(const z of [-8,-1,6]){
+    put(4.2, 0.35, 2.2, steel, k*10.8, 0.6, z);
+    put(4.0, 0.3, 2.05, sheet, k*10.8, 0.92, z);
+    put(0.9, 0.25, 1.4, sheet, k*12.2, 1.18, z);
+    put(2.0, 0.08, 2.1, blanket, k*9.8, 1.1, z);
+    put(0.2, 1.7, 2.2, steel, k*13, 0.95, z);
+    for(const dx of [-1.9,1.9]) for(const dz of [-0.9,0.9]) put(0.18, 0.5, 0.18, dark, k*10.8+dx, 0.25, z+dz);
+    put(0.1, 3, 0.1, steel, k*12.4, 1.5, z-1.6);            // drip stand and bag
+    put(0.45, 0.6, 0.15, blanket, k*12.4, 2.9, z-1.6);
+    put(0.1, 1.9, 0.1, steel, k*12.4, 0.95, z+1.6);         // heart monitor
+    put(0.2, 0.9, 1.2, dark, k*12.4, 2.2, z+1.6);
+    put(0.05, 0.08, 0.95, screen, k*12.27, 2.2, z+1.6);
+    put(0.05, 0.4, 0.08, screen, k*12.27, 2.32, z+1.5);
+    put(3.2, 3.2, 0.08, curtain, k*12.2, 1.9, z+3.5);
+  }
+  put(7, 1.4, 1.6, sheet, 0, 0.7, -10);                      // front desk
+  put(7.3, 0.15, 1.9, blanket, 0, 1.47, -10);
+  put(1.1, 0.8, 0.1, dark, -2, 2, -10);
+  put(1.6, 0.5, 0.15, red, 0, 0.75, -9.15); put(0.5, 1.2, 0.15, red, 0, 0.75, -9.15);
+  put(3.6, 1.1, 0.15, red, 0, 6, -13.8); put(1.1, 3.6, 0.15, red, 0, 6, -13.8);
+  for(const x of [-7,0,7]) put(2.5, 0.1, 20, sheet, x, ROOM-0.25, 0);
   const sign = label('HOSPITAL', '#ff6b6b'); sign.position.set(HX, 9.3, HZ+16.5); sign.scale.set(14, 2.6, 1); scene.add(sign);
 }
 function model(kind){
@@ -1208,7 +1240,7 @@ let flip = null, flipCd = 0, msgTimer = 0, spaceHeld = 0, spaceUsed = false;
 function say(text, sec=2){ $('msg').textContent = text; $('msg').style.opacity = 1; msgTimer = sec; }
 
 function reset(){
-  releaseCar(); plain = true; powered = false; resetPeople(); clearWrecks();
+  releaseCar(); plain = true; powered = false; beds.forEach(emptyBed); admitted = 0; resetPeople(); clearWrecks();
   P.set(SPACING/2, H, SPACING/2); prevP.copy(P); viewP.copy(P); V.set(0,0,0);
   yaw = 0; pitch = 0.08; grounded = true;
   wall = tether = zip = attack = flip = null; got = 0; time = 0; flying = false; hp = maxHp(); knocked = 0; wave = 0; waveT = 2;
@@ -1224,7 +1256,7 @@ const people = [[23,62,1],[66,23,1],[-23,-44,2], [161,40,1],[-115,-70,2],[30,207
   const f = figure({suit:[0xe0a13a,0x4fae72,0xc86bb0][i%3], trim:0x3a3a46, legs:0x2b3550, eye:0x222222});
   dress(f, 'plain'); slim(f.root); f.root.traverse(o => o.castShadow = false); f.root.position.set(x, H, z);
   const sign = label('HELP!', '#ffffff'); sign.position.y = 2.1; f.root.add(sign);
-  const beam = mesh(new THREE.CylinderGeometry(0.35,0.35,60,8,1,true), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0.35, depthWrite:false}), x, 33, z, scene, false);
+  const beam = mesh(new THREE.CylinderGeometry(0.35,0.35,60,8,1,true), new THREE.MeshBasicMaterial({color:0xff7a1a, transparent:true, opacity:0.45, depthWrite:false}), x, 33, z, scene, false);
   return {f, sign, beam, x, z, guards, saved:false, spawned:false, t:0};
 });
 const savedCount = () => people.filter(p => p.saved).length;
@@ -1233,7 +1265,7 @@ function resetPeople(){
   carriedPerson = null;
   for(const p of people){
     const r = p.f.root; scene.add(r); r.position.set(p.x, H, p.z); r.rotation.set(0,0,0); r.scale.setScalar(1);
-    p.saved = p.spawned = false; p.t = 0; r.visible = p.sign.visible = p.beam.visible = true;
+    p.saved = p.spawned = p.inBed = false; p.t = 0; r.visible = p.sign.visible = p.beam.visible = true;
   }
 }
 function pickUp(f){
@@ -1251,6 +1283,7 @@ function save1(p){
 function updatePeople(dt){
   for(const p of people){
     if(p === carriedPerson) continue;
+    if(p.inBed) continue;
     if(p.saved){ p.t -= dt; if(p.t <= 0) p.f.root.visible = false; continue; }
     const d = Math.hypot(p.x-P.x, p.z-P.z);
     if(!net.on && !p.spawned && d < 30){           // bad guys are holding them
@@ -1268,7 +1301,7 @@ function updatePeople(dt){
       if(car) say('Press F to get out and help them', 0.5);
       else if(enemies.some(e => e.guard === p && !e.ko)) say('Knock out the bad guys first (Q punch, C kick)', 0.5);
       else if(carried) say('Take the person you are carrying to the hospital first', 0.5);
-      else { carriedPerson = p; p.sign.visible = p.beam.visible = false; pickUp(p.f); say('Got them! Take them to the HOSPITAL (red cross on the map)', 3.5); }
+      else { carriedPerson = p; p.sign.visible = p.beam.visible = false; pickUp(p.f); say('Got them! Drive or carry them to the HOSPITAL (white light)', 3.5); }
     }
   }
 }
@@ -1305,10 +1338,10 @@ function trafficCrash(){
   const line = Math.round(c.line/SPACING - 0.5)*SPACING + SPACING/2, side = c.line > line ? -1 : 1;
   const x = at.x + (along ? 0 : side*3), z = at.z + (along ? side*3 : 0);
   f.root.position.set(x, 0.3, z); f.root.rotation.set(-Math.PI/2, 0, Math.random()*6.28, 'YXZ');
-  const beam = mesh(new THREE.CylinderGeometry(0.6,0.6,90,10,1,true), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0.45, depthWrite:false}), x, 46, z, scene, false);
+  const beam = mesh(new THREE.CylinderGeometry(0.6,0.6,90,10,1,true), new THREE.MeshBasicMaterial({color:0xff7a1a, transparent:true, opacity:0.55, depthWrite:false}), x, 46, z, scene, false);
   wrecks.push({f, cars:models, beam, x, z, smoke:0});
   explode(new V3(at.x, 1.2, at.z));
-  say('CAR CRASH! Go help the driver (white dot)', 3);
+  say('CAR CRASH! Go help the driver (orange dot)', 3);
 }
 function updateWrecks(dt){
   if(!playing) return;
@@ -1320,11 +1353,14 @@ function updateWrecks(dt){
     if(carried || P.y > 3 || Math.hypot(w.x-P.x, w.z-P.z) > 4) continue;
     if(car){ say('Press F to get out and pick them up', 0.5); continue; }
     pickUp(w.f); dropWreck(w);
-    say('Got them! Take them to the HOSPITAL (walk or drive)', 3.5);
+    say('Got them! Drive or carry them to the HOSPITAL (white light)', 3.5);
   }
-  if(carried && P.y < 6 && Math.abs(P.x-HX) < 22 && Math.abs(P.z-HZ) < 22){
-    hero.root.remove(carried.root); carried = null; burst(P);
-    if(carriedPerson){ const p = carriedPerson; carriedPerson = null; p.f.root.visible = false; save1(p); p.t = 0; }
+  const inside = !car && P.y < ROOM && Math.abs(P.x-HX) < 13 && Math.abs(P.z-HZ) < 13;
+  const pulledUp = car && Math.abs(P.x-HX) < 22 && Math.abs(P.z-HZ) < 22;
+  if(carried && (inside || pulledUp)){
+    const f = carried, p = carriedPerson; carried = carriedPerson = null;
+    putToBed(f, p); burst(P);
+    if(p){ save1(p); p.f.root.visible = true; }
     else { earn(PAY_RESCUE); say(`You saved a life! +$${PAY_RESCUE}`, 3); }
   }
 }
@@ -1348,6 +1384,23 @@ function updateLocals(dt){
   const inside = plain && overBase(P) && P.y < ROOM;
   if(inside && !calm) say('"Oh, hi there!" — they think you are just a normal person', 3);
   calm = inside;
+}
+
+// ---------- hospital beds ----------
+const beds = [-8,-1,6].flatMap(z => [-1,1].map(k => ({x:HX+k*10.8, z:HZ+z, yaw:k<0 ? Math.PI/2 : -Math.PI/2, f:null})));
+let admitted = 0;
+function emptyBed(bed){
+  if(!bed.f) return;
+  if(bed.person){ bed.person.inBed = false; bed.f.root.visible = false; } else scene.remove(bed.f.root);
+  bed.f = bed.person = null;
+}
+function putToBed(f, person){
+  const bed = beds[admitted++ % beds.length];
+  emptyBed(bed);                                   // the longest-staying patient goes home
+  hero.root.remove(f.root); scene.add(f.root);
+  f.root.position.set(bed.x, 1.4, bed.z); f.root.rotation.set(-Math.PI/2, bed.yaw, 0, 'YXZ'); f.root.scale.setScalar(1); f.root.visible = true;
+  pose(f, [0.1,-0.15,0.1,0,0,0], [0.1,0.15,0.1,0,0,0], 0, 1);
+  bed.f = f; bed.person = person; if(person) person.inBed = true;
 }
 
 // ---------- bad guys ----------
@@ -1520,6 +1573,7 @@ function updateEnemies(dt){
     pushOut(e.p);
     if(overLair(e.p)) e.p.z = LZ + 15.6;      // the lair is off limits to them
     { const it = shopAt(e.p); if(it) e.p.z = it.cell[1]*SPACING + 14.6; }   // shops are safe
+    if(Math.abs(e.p.x-HX) < 15 && Math.abs(e.p.z-HZ) < 15) e.p.z = HZ + 15.6;      // so is the hospital
     if(e.raid){ e.p.x = clamp(e.p.x, BX-13.4, BX+13.4); e.p.z = clamp(e.p.z, BZ-13.4, BZ+13.4); }
     else if(overBase(e.p)) e.p.z = BZ + 15.6;
     e.p.x = clamp(e.p.x,-LIMIT,LIMIT); e.p.z = clamp(e.p.z,-LIMIT,LIMIT);
@@ -1784,7 +1838,7 @@ play.addEventListener('click', e => { e.stopPropagation(); play.blur(); menu.sty
   const who = cleanName($('name').value);
   if(who.length >= 2){ try { localStorage.setItem('webmaster-name', who); } catch {} }
   if(!net.on) useProfile(who);
-  playing = true; pingOwner(); lock(); if(!powered) say('Someone needs help! Walk to the white dot', 4); });
+  playing = true; pingOwner(); lock(); if(!powered) say('Someone needs help! Walk to the orange dot', 4); });
 renderer.domElement.addEventListener('click', () => { if(playing && !document.pointerLockElement) lock(); });
 function pause(){
   if(!playing) return;
@@ -2044,8 +2098,8 @@ function radar(){
   for(const b of beacons) if(b.visible) dot(b.position.x, b.position.z, '#5fffe0', 5);
   for(const e of enemies) if(!e.ko) dot(e.p.x, e.p.z, '#ff4a4a', 8);
   for(const it of SHOP) if(!owned[it.id]) dot(it.cell[0]*SPACING, it.cell[1]*SPACING, it.hero ? '#ffd23f' : '#2dff5a', 7);
-  for(const p of people) if(!p.saved && p !== carriedPerson) dot(p.x, p.z, '#ffffff', 8);
-  for(const w of wrecks) dot(w.x, w.z, '#ffffff', 11);
+  for(const p of people) if(!p.saved && p !== carriedPerson) dot(p.x, p.z, '#ff7a1a', 8);
+  for(const w of wrecks) dot(w.x, w.z, '#ff7a1a', 11);
   dot(HX, HZ, '#ffffff', 13); dot(HX, HZ, '#e02b2b', 6);
   dot(LX, LZ, '#2f7bff', 12);
   dot(BX, BZ, '#ff00aa', 12);
@@ -2065,7 +2119,7 @@ function hud(dt){
   $('cash').textContent = `$${money}`;
   const suitText = !powered ? `ORIGINAL: HUMAN · SAVE ${NEED-savedCount()} MORE` : plain ? 'ORIGINAL: HUMAN (N)' : `${skin ? SHOP.find(i => i.id===skin).name : 'ORIGINAL: HERO'} (N)`;
   if($('suit').textContent !== suitText){ $('suit').textContent = suitText; $('suit').classList.toggle('locked', !powered); $('suit').classList.toggle('human', powered && plain); }
-  $('info').innerHTML = (carried ? `<b style="color:#ff8a8a">TAKE THEM TO THE HOSPITAL ${Math.hypot(HX-P.x, HZ-P.z).toFixed(0)} m</b><br>` : powered ? `People saved ${savedCount()}/${people.length} (white dots)<br>` : `<b style="color:#fff">SAVE PEOPLE ${savedCount()}/${NEED} (white dots)</b><br>`) + `Wave <b>${wave}</b> · Bad guys left <b>${enemies.filter(e=>!e.ko).length}</b> · KOs ${knocked}<br>` +
+  $('info').innerHTML = (carried ? `<b style="color:#ff8a8a">TAKE THEM TO THE HOSPITAL ${Math.hypot(HX-P.x, HZ-P.z).toFixed(0)} m</b><br>` : powered ? `People saved ${savedCount()}/${people.length} (orange dots)<br>` : `<b style="color:#fff">SAVE PEOPLE ${savedCount()}/${NEED} (orange dots)</b><br>`) + `Wave <b>${wave}</b> · Bad guys left <b>${enemies.filter(e=>!e.ko).length}</b> · KOs ${knocked}<br>` +
     `Beacons ${got}/${beacons.length} · Time ${time.toFixed(0)}s<br>Height ${Math.max(0,P.y-H).toFixed(0)} m · Speed ${V.length().toFixed(0)}` +
     (wall ? ' · Climbing' : '') +
     `<br>Lair ${Math.hypot(LX-P.x, LZ-P.z).toFixed(0)} m away (blue dot, light beam)<br>Villain base: ${raid.cleared}/${RAIDS} raids beaten (pink dot, red beam)<br>Gear ${Object.values(gear).filter(Boolean).length}/4<br>Shop items ${SHOP.filter(it=>owned[it.id]).length}/${SHOP.length} (green and yellow dots)<br>Weapon: ${weapon ? weapon.toUpperCase() : 'fists'} · $${BOUNTY} per knockout` + netLine();
@@ -2436,7 +2490,7 @@ $('suit').addEventListener('mousedown', e => e.stopPropagation());
 $('suit').addEventListener('click', e => { e.stopPropagation(); e.currentTarget.blur(); if(!TOUCH) toggleDisguise(); });
 
 // for testing from the console
-window.game = {locals, base:{x:BX, z:BZ}, punch, raid, wrecks, trafficCrash, carried:() => carried, hospital:{x:HX, z:HZ}, people, powered:() => powered, setPowered:v => { powered = v; plain = !v; }, car:() => car, plain:() => plain, cars, hp:() => hp, webbed:() => webbedT, setWave:v => { wave = v; }, skin:() => skin, flying:() => flying, weapon:() => weapon, swapWeapon, SHOP, owned, buy, money:() => money, setMoney:v => { money = v; },net, P, V, kick, flipKick, flipping:() => !!flip, raid, raidStats, gear, stunPods, keys, enemies, buildings, frame, startSwing, stopSwing, webShot, punch, jump, reset, startWave,
+window.game = {beds, locals, base:{x:BX, z:BZ}, punch, raid, wrecks, trafficCrash, carried:() => carried, hospital:{x:HX, z:HZ}, people, powered:() => powered, setPowered:v => { powered = v; plain = !v; }, car:() => car, plain:() => plain, cars, hp:() => hp, webbed:() => webbedT, setWave:v => { wave = v; }, skin:() => skin, flying:() => flying, weapon:() => weapon, swapWeapon, SHOP, owned, buy, money:() => money, setMoney:v => { money = v; },net, P, V, kick, flipKick, flipping:() => !!flip, raid, raidStats, gear, stunPods, keys, enemies, buildings, frame, startSwing, stopSwing, webShot, punch, jump, reset, startWave,
   state:() => ({grounded, wall:!!wall, tether:!!tether, zip:!!zip, hp, knocked, wave, playing}),
   look:(y,p) => { yaw = y; pitch = p; }};
 </script>
